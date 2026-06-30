@@ -175,16 +175,53 @@ Evaluation uses **AUC**, **PR-AUC (AP)**, and **Precision@k**. Accuracy is expli
 - **Unseen-city generalization and baseline showdown (PHASE 13)** — success is defined as beating a distance/heuristic baseline on a city the model has never seen, reported alongside the honest train-city vs unseen-city performance gap.
 - **Drift monitoring and retrain (PHASE 14)** — OSM evolves daily, so the input distribution is tracked and a breached drift threshold triggers retraining from PHASE 1.
 
-## Status / roadmap
+## Quickstart
 
-The pipeline architecture above is defined; implementation is being built against it. There are no benchmark numbers yet, and this section will not claim any until they exist.
+Python 3.11+ is required.
+
+```bash
+pip install -e ".[dev]"        # code + dev tooling (ruff, mypy, pytest)
+# edit conf/data.yaml: set region, geofabrik_url, and a pinned snapshot_date
+python scripts/download_data.py
+```
+
+The ML stack (`torch`, `torch-geometric`) is in an optional `[ml]` extra and is
+not needed for the current data-inspection work. `download_data.py` refuses to
+run unless `snapshot_date` is pinned to a real date — "latest" and unset values
+are rejected, by design, for reproducibility.
+
+## Data & License
+
+The code in this repository and the OpenStreetMap data it operates on are
+licensed separately. Read this section before redistributing anything.
+
+- **Code:** MIT (see [LICENSE](LICENSE)).
+- **Data:** © OpenStreetMap contributors, available under the
+  [Open Database License (ODbL) 1.0](https://www.openstreetmap.org/copyright).
+- **Source:** OSM `.osm.pbf` regional extracts from
+  [Geofabrik](https://download.geofabrik.de/), pinned to a snapshot date for
+  reproducibility (OSM changes daily, so an unpinned extract is not reproducible).
+- **No redistribution of raw data:** raw OSM extracts and graph dumps derived
+  from them are **not** committed to this repository. Fetch them yourself with
+  `scripts/download_data.py`. This respects ODbL share-alike (we do not re-host)
+  and keeps the repo clean.
+- **Derivative Databases vs. produced works:** a substantial extraction of OSM
+  into a training set is a Derivative Database and remains under ODbL. The
+  model's **predictions/proposals** (a produced work) are not themselves
+  encumbered by ODbL, though attribution to OpenStreetMap is still expected.
+- **Output:** confidence-tagged proposals as GeoJSON or OSM XML, consumable by
+  downstream GIS tooling. Output is never auto-applied to OSM.
+
+## Status
+
+Repository skeleton and data governance (ODbL compliance, pinned-snapshot
+download path, gitignored raw data) are in place. The pipeline architecture
+above is defined; there are no benchmark numbers yet, and this README will not
+claim any until they exist. PHASE 1 (graph build from the pinned extract plus
+the data validation gate) is next.
+
+### Roadmap
 
 - **First milestone (MVP):** a leakage-safe link-prediction model on a single region that beats a distance-heuristic baseline. This exercises the data layer, the spatial split, the leakage-safe message/supervision edge handling, and the evaluation protocol end to end.
 - **Next:** attribute inference (lane count, speed limit, road class) added as a second head on the shared encoder, reusing the same graph and split.
 - **Then:** the topology gate, unseen-city evaluation, and the drift-monitoring/retrain loop the architecture already accounts for.
-
-## Data
-
-- **Source:** OSM `.osm.pbf` regional extracts from [Geofabrik](https://download.geofabrik.de/).
-- **Reproducibility:** the snapshot date is pinned per run. OSM changes daily, so an unpinned extract makes results impossible to reproduce.
-- **Output:** confidence-tagged proposals as GeoJSON or OSM XML, consumable by downstream GIS tooling. Output is never auto-applied to OSM.
