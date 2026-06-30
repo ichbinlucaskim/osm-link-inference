@@ -1,0 +1,32 @@
+# Data configuration for the ingestion layer (PHASE 1).
+#
+# Reproducibility is load-bearing (see docs/decisions/0003): the snapshot_date
+# below pins the OSM extract to a fixed point in time, and the MD5 checksum is
+# the real integrity guarantee. OSM/Geofabrik change daily, so "latest" is never
+# acceptable. download_data.py refuses to run if snapshot_date is unset, "latest",
+# a placeholder, or malformed.
+
+# Region decided in docs/decisions/0002: the Alberta extract (contains Calgary
+# and Edmonton). `region` is the Geofabrik extract base name; `geofabrik_region_path`
+# is the directory under https://download.geofabrik.de/ that holds it.
+region: alberta
+geofabrik_region_path: north-america/canada
+
+# YYYY-MM-DD, must match an existing Geofabrik dated archive (alberta-YYMMDD.osm.pbf).
+# Never "latest". Pin a real dated snapshot before downloading.
+snapshot_date: "2026-06-29"
+
+# MD5 of the dated .osm.pbf. The script prefers Geofabrik's companion .md5 file;
+# this pinned value is the fallback/cross-check and the recovery key if the dated
+# archive ages out of Geofabrik's retention window. Leave as a placeholder until
+# a snapshot is pinned — the script resolves and verifies it at download time.
+expected_md5: "14f6bc067b6d4bb0266e16f98b29f746"
+
+# Graph representation (see docs/decisions/0004). Default primal (intersections =
+# nodes, road segments = edges); dual is deferred.
+graph_model: primal          # primal | dual
+
+# Network filter — matches graph.schema's `network_filter` field 1:1 (renamed from
+# network_type at PHASE 1b). "drive" = drivable through-roads, service excluded (ADR-0005).
+network_filter: drive
+output_dir: artifacts/data

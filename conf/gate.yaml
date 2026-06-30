@@ -1,0 +1,50 @@
+# PHASE 1c validation-gate thresholds. Deterministic, no ML (ML-boundary design).
+# Every default's origin is documented: "measured" = our PHASE 1b drivable
+# baselines (service excluded); "literature" = a cited source (see ADR-0008).
+#
+# Floors are USABILITY guards ("is this region usable at all"), NOT quality
+# targets. Sparsity is the whole point of the project, so floors sit comfortably
+# below BOTH cities' measured actuals and FAIL only on catastrophic sparsity.
+
+# --- Referential integrity (ADR-0012) ---
+# Edges whose endpoint is absent from the node set. JSON Schema cannot express
+# this cross-reference, so the gate enforces it. PHASE 1b now drops dangling
+# edges, so a valid graph has zero; this is a hard FAIL above the threshold.
+max_dangling_edges: 0
+
+# --- Connectivity ---
+# Measured n_components = 1 for both Calgary and Edmonton. OSMnx builds drive
+# graphs with retain_all=False (keeps only the largest weakly connected
+# component) precisely because boundary-clipped drive graphs can carry small
+# disconnected fragments; a real municipal drive graph is essentially one giant
+# component (ADR-0008). Default 1 (strict, matches measured); raise for regions
+# that intentionally retain boundary fragments.
+max_components: 1
+
+# Measured n_orphan_nodes = 0 for both cities. Small tolerance for future
+# ingestion paths that might carry a few node-table orphans near the boundary.
+max_orphan_fraction: 0.005          # 0.5% of nodes; measured 0 -> passes with margin
+
+# --- Required coverage ---
+# highway is schema-required and was 100.0% in both cities; allow rounding slack.
+min_highway_coverage_pct: 99.0      # measured 100.0
+
+# --- Inference-target coverage FLOORS (usability guards, below both cities) ---
+# Lowest measured actuals: lanes 53.1% (Calgary), maxspeed 27.9% (Calgary),
+# oneway 30.7% (Edmonton). Floors sit comfortably below these.
+min_lanes_coverage_pct: 15.0        # << 53.1 / 61.3 measured
+min_maxspeed_coverage_pct: 10.0     # << 27.9 (Calgary, the floor-setter)
+min_oneway_coverage_pct: 10.0       # << 30.7 (Edmonton, the floor-setter)
+
+# --- Sanity bounds (corruption guards, NOT targets) ---
+# Literature: simplified street-network mean node degree across 100 world cities
+# is 2.30-3.55 (median 2.93). Our payload stores RAW (unsimplified) degrees whose
+# mean (~2.14) sits just below that range because interstitial geometry vertices
+# depress it; simplified mean was ~2.9. This wide guard contains both regimes and
+# the full literature range, catching only catastrophic corruption (ADR-0008).
+min_mean_degree: 1.5
+max_mean_degree: 6.0
+
+# Planar road networks satisfy E < 3N (E <= 3N-6). Measured E/N ~1.08-1.09.
+min_edge_node_ratio: 0.5
+max_edge_node_ratio: 3.0
