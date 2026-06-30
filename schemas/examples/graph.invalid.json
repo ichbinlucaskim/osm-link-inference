@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0.0",
+  "region": "alberta",
+  "snapshot_date": "2026-06-29",
+  "expected_md5": "14f6bc067b6d4bb0266e16f98b29f746",
+  "graph_model": "primal",
+  "network_filter": "drive",
+  "n_nodes": 2,
+  "n_edges": 1,
+  "n_components": 1,
+  "n_orphan_nodes": 0,
+  "nodes": [
+    { "id": 2001, "lon": -113.4938, "lat": 53.5461, "degree": 1 },
+    { "id": 2002, "lon": -113.4921, "lat": 53.5470, "degree": 1 }
+  ],
+  "edges": [
+    {
+      "id": 6001,
+      "u": 2001,
+      "v": 2002,
+      "highway": "service",
+      "length_m": 40.0,
+      "lanes": { "value": null, "observed": false },
+      "maxspeed": { "value": 60, "observed": false },
+      "oneway": { "value": false, "observed": true },
+      "name": null
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0.0",
+  "region": "alberta",
+  "snapshot_date": "2026-06-29",
+  "expected_md5": "14f6bc067b6d4bb0266e16f98b29f746",
+  "graph_model": "primal",
+  "network_filter": "drive",
+  "n_nodes": 3,
+  "n_edges": 2,
+  "n_components": 1,
+  "n_orphan_nodes": 0,
+  "nodes": [
+    { "id": 1001, "lon": -114.0719, "lat": 51.0447, "degree": 1 },
+    { "id": 1002, "lon": -114.0701, "lat": 51.0455, "degree": 2 },
+    { "id": 1003, "lon": -114.0688, "lat": 51.0462, "degree": 1 }
+  ],
+  "edges": [
+    {
+      "id": 5001,
+      "u": 1001,
+      "v": 1002,
+      "highway": "residential",
+      "length_m": 120.5,
+      "lanes": { "value": 2, "observed": true },
+      "maxspeed": { "value": 50, "observed": true },
+      "oneway": { "value": false, "observed": true },
+      "name": "Main Street"
+    },
+    {
+      "id": 5002,
+      "u": 1002,
+      "v": 1003,
+      "highway": "tertiary",
+      "length_m": 88.0,
+      "lanes": { "value": null, "observed": false },
+      "maxspeed": { "value": null, "observed": false },
+      "oneway": { "value": true, "observed": true },
+      "name": null
+    }
+  ]
+}

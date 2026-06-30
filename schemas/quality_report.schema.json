@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://osm-link-inference/schemas/quality_report.schema.json",
+  "title": "PHASE 1c validation-gate quality report",
+  "description": "Deterministic quality report for a built primal drive graph (PHASE 1c). Records measured structure, every check (threshold + actual + passed) for auditability, and the PASS/FAIL gate decision. JSON is the source of truth (ADR-0007); this report is machine-consumed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "region",
+    "snapshot_date",
+    "n_nodes",
+    "n_edges",
+    "n_components",
+    "n_orphan_nodes",
+    "mean_degree",
+    "coverage",
+    "checks",
+    "gate",
+    "failures"
+  ],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "region": { "type": "string" },
+    "snapshot_date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "n_nodes": { "type": "integer", "minimum": 0 },
+    "n_edges": { "type": "integer", "minimum": 0 },
+    "n_components": { "type": "integer", "minimum": 0 },
+    "n_orphan_nodes": { "type": "integer", "minimum": 0 },
+    "mean_degree": { "type": "number", "minimum": 0 },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-attribute edge coverage as a percentage (0-100).",
+      "required": ["lanes", "maxspeed", "oneway", "name", "highway"],
+      "properties": {
+        "lanes": { "type": "number", "minimum": 0, "maximum": 100 },
+        "maxspeed": { "type": "number", "minimum": 0, "maximum": 100 },
+        "oneway": { "type": "number", "minimum": 0, "maximum": 100 },
+        "name": { "type": "number", "minimum": 0, "maximum": 100 },
+        "highway": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "description": "Every gate check, with its threshold and the measured actual, so each decision is auditable.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "threshold", "actual", "passed"],
+        "properties": {
+          "name": { "type": "string" },
+          "threshold": { "type": "number" },
+          "actual": { "type": "number" },
+          "passed": { "type": "boolean" }
+        }
+      }
+    },
+    "gate": { "enum": ["PASS", "FAIL"] },
+    "failures": {
+      "type": "array",
+      "description": "Names of failed checks; empty on PASS.",
+      "items": { "type": "string" }
+    }
+  }
+}

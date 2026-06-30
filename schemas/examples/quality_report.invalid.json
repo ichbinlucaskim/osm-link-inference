@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0.0",
+  "region": "alberta",
+  "snapshot_date": "2026-06-29",
+  "n_nodes": 242615,
+  "n_edges": 264357,
+  "n_components": 1,
+  "n_orphan_nodes": 0,
+  "mean_degree": 2.15,
+  "coverage": {
+    "lanes": 53.1,
+    "maxspeed": 27.9,
+    "oneway": 47.1,
+    "name": 84.3,
+    "highway": 100.0
+  },
+  "checks": [
+    { "name": "schema_valid", "threshold": 1, "actual": 1, "passed": true }
+  ],
+  "failures": []
+}
