@@ -1,0 +1,38 @@
+# --- OSM data: NEVER commit raw or derived OSM data ---
+# Respects ODbL share-alike (we don't re-host) and keeps the repo clean.
+/data/
+*.osm.pbf
+*.osm
+*.osm.bz2
+*.pbf
+
+# Derived graph dumps / model checkpoints / any pipeline output
+artifacts/
+*.graphml
+*.gpickle
+*.pt
+*.pth
+*.ckpt
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Environments
+.venv/
+venv/
+env/
+
+# Tooling caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,95 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "osm-link-inference"
+version = "0.1.0"
+description = "GNN-based inference of missing road connections and attributes in OpenStreetMap data."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "osm-link-inference contributors" }]
+keywords = ["openstreetmap", "gnn", "graph-neural-network", "link-prediction", "geospatial"]
+classifiers = [
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Scientific/Engineering :: GIS",
+]
+
+# Pinned for reproducibility. OSM data tooling moves fast; lock exact versions.
+dependencies = [
+    "osmnx==2.0.7",
+    "pyrosm==0.10.0",
+    "networkx==3.3",
+    "geopandas==1.0.1",
+    "shapely==2.1.2",
+    "numpy==1.26.4",
+    "pyyaml==6.0.1",
+    "jsonschema==4.22.0",
+]
+
+[project.optional-dependencies]
+# ML stack is intentionally excluded from the default install: it is heavy and
+# not needed for the data-governance / inspection work in the current phase.
+ml = [
+    "torch==2.3.1",
+    "torch-geometric==2.5.3",
+]
+dev = [
+    "ruff==0.5.5",
+    "mypy==1.10.1",
+    "pytest==8.2.2",
+    "types-PyYAML==6.0.12.20240724",
+]
+
+[project.urls]
+Homepage = "https://github.com/canada-ml-swe/osm-link-inference"
+Repository = "https://github.com/canada-ml-swe/osm-link-inference"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "scripts", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "F",    # pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "SIM",  # flake8-simplify
+    "RUF",  # ruff-specific
+]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+show_error_codes = true
+files = ["src", "scripts", "tests"]
+
+# Third-party geospatial libraries ship without type stubs; don't fail on them.
+[[tool.mypy.overrides]]
+module = [
+    "osmnx.*",
+    "pyrosm.*",
+    "networkx.*",
+    "geopandas.*",
+    "shapely.*",
+    "jsonschema.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
