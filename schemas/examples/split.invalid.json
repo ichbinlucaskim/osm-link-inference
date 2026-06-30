@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0.0",
+  "region": "alberta",
+  "snapshot_date": "2026-06-29",
+  "strategy": "random",
+  "block_assignment": {
+    "basis": "kmeans_coords",
+    "n_blocks": 2,
+    "seed": 42,
+    "projection": "equirectangular_m about (lat0, lon0)",
+    "lat0": 51.05,
+    "lon0": -114.07,
+    "blocks": [
+      { "block_id": 0, "role": "train", "centroid_x_m": -1200.0, "centroid_y_m": 300.0, "n_nodes": 4, "n_internal_edges": 3 }
+    ]
+  },
+  "buffer": {
+    "distance_m": 200,
+    "units": "m",
+    "n_boundary_edges_dropped": 1,
+    "n_buffer_nodes": 0
+  },
+  "splits": {
+    "train": ["5001-1001-1002"],
+    "val": [],
+    "test": ["6001-2001-2002"]
+  },
+  "message_edges": [],
+  "supervision_edges": [],
+  "negatives": [],
+  "neg_ratio": 1.0,
+  "hard_negative_share": 0.5
+}

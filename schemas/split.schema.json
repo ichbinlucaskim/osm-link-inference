@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://osm-link-inference/schemas/split.schema.json",
+  "title": "PHASE 2 leakage-safe split",
+  "description": "Contract for the leakage-safe split of a city graph. [2a] populates strategy/block_assignment/buffer/splits (ADR-0009). [2b] populates message_edges/supervision_edges (ADR-0010, enforced disjoint). [2c] populates negatives/neg_ratio/hard_negative_share (ADR-0011). JSON is the source of truth (ADR-0007).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "region",
+    "snapshot_date",
+    "strategy",
+    "block_assignment",
+    "buffer",
+    "splits",
+    "message_edges",
+    "supervision_edges",
+    "negatives",
+    "neg_ratio",
+    "hard_negative_share"
+  ],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "region": { "type": "string" },
+    "snapshot_date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "strategy": {
+      "const": "spatial_holdout",
+      "description": "ADR-0009: intra-city spatial holdout, never random."
+    },
+    "block_assignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Spatial blocks and their train/val/test roles. Blocks are reproducible via the projection + centroids (nearest-centroid assignment), so node->block need not be enumerated.",
+      "required": ["basis", "n_blocks", "seed", "projection", "lat0", "lon0", "blocks"],
+      "properties": {
+        "basis": { "enum": ["kmeans_coords", "grid"] },
+        "n_blocks": { "type": "integer", "minimum": 1 },
+        "seed": { "type": "integer" },
+        "projection": { "type": "string", "description": "e.g. equirectangular_m about (lat0, lon0)." },
+        "lat0": { "type": "number" },
+        "lon0": { "type": "number" },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["block_id", "role", "centroid_x_m", "centroid_y_m", "n_nodes", "n_internal_edges"],
+            "properties": {
+              "block_id": { "type": "integer", "minimum": 0 },
+              "role": { "enum": ["train", "val", "test"] },
+              "centroid_x_m": { "type": "number" },
+              "centroid_y_m": { "type": "number" },
+              "n_nodes": { "type": "integer", "minimum": 0 },
+              "n_internal_edges": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "buffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Buffer policy between differently-roled blocks (ADR-0009). Edges touching the buffer or crossing roles are dropped to keep train/test spatially separated.",
+      "required": ["distance_m", "units", "n_boundary_edges_dropped", "n_buffer_nodes"],
+      "properties": {
+        "distance_m": { "type": "number", "minimum": 0 },
+        "units": { "const": "m" },
+        "n_boundary_edges_dropped": { "type": "integer", "minimum": 0 },
+        "n_buffer_nodes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "splits": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Train/val/test edge-id sets (the spatial regions). Populated by [2a].",
+      "required": ["train", "val", "test"],
+      "properties": {
+        "train": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+        "val": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+        "test": { "type": "array", "items": { "$ref": "#/$defs/id" } }
+      }
+    },
+    "message_edges": {
+      "type": "array",
+      "description": "ADR-0010: edges visible to message passing. Empty until [2b]. Invariant (contract-tested once populated): message_edges ∩ supervision_edges = ∅.",
+      "items": { "$ref": "#/$defs/id" }
+    },
+    "supervision_edges": {
+      "type": "array",
+      "description": "ADR-0010: held-out prediction targets. Empty until [2b]. Only observed:true attributes are eligible (ADR-0006).",
+      "items": { "$ref": "#/$defs/id" }
+    },
+    "negatives": {
+      "type": "array",
+      "description": "ADR-0011: sampled non-edges. Empty until [2c].",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["u", "v", "hard", "block_id"],
+        "properties": {
+          "u": { "$ref": "#/$defs/id" },
+          "v": { "$ref": "#/$defs/id" },
+          "hard": { "type": "boolean" },
+          "block_id": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "neg_ratio": {
+      "type": "number",
+      "minimum": 0,
+      "description": "ADR-0011 positive:negative ratio (default 1.0). Recorded now, used in [2c]."
+    },
+    "hard_negative_share": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "ADR-0011 fraction of negatives that are hard (spatially proximate). Recorded now, used in [2c]."
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": ["integer", "string"],
+      "description": "OSM-style id (edge composite id string, or node integer id)."
+    }
+  }
+}

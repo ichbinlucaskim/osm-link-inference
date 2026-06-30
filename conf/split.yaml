@@ -1,0 +1,43 @@
+# PHASE 2 split configuration. Implements ADR-0009 (spatial holdout), and records
+# ADR-0010/0011 knobs for the later [2b]/[2c] steps. Every default's origin is
+# documented; no magic numbers in code.
+
+# --- [2a] spatial holdout (ADR-0009) ---
+# Coordinate-space blocking (k-means on projected node coords) per ADR-0009's
+# adopted technique (blockCV cv_cluster). n_blocks is chosen large enough that
+# each block spans many roads (>> local autocorrelation range) yet there are
+# enough blocks to cover diverse urban fabric in every split role.
+block_basis: kmeans_coords          # kmeans_coords | grid (ADR-0009)
+n_blocks: 25                        # many blocks/city; each compact and road-rich
+seed: 42                            # deterministic RNG: k-means init [2a] AND the
+                                    # disjoint_train_ratio supervision sampling [2b]
+
+# Buffered cross-validation (ADR-0009 / blockCV cv_buffer). Edges crossing roles
+# or touching the buffer zone are dropped so train and test are spatially
+# separated. 200 m is a few road-segments wide — enough to break direct
+# adjacency between differently-roled regions. Tunable.
+buffer_distance_m: 200
+
+# Split proportions by retained-edge count. 70/15/15 is the conventional
+# train/val/test partition; blocks are assigned to roles to approximate these.
+train_frac: 0.70
+val_frac: 0.15
+test_frac: 0.15
+
+# --- [2b] message/supervision split (ADR-0010) ---
+# Fraction of train-region edges held out as training-time supervision targets;
+# the rest are message edges. This is PyG's disjoint_train_ratio mechanism, which
+# PyG defaults to 0.0 (OFF — message edges double as labels). ADR-0010 mandates
+# disjointness, so we override to a positive value. 0.3 keeps a dense message
+# graph (70% of train) while giving ample positive targets (30%). Tunable.
+disjoint_train_ratio: 0.3
+
+# --- [2c] negative sampling (ADR-0011) ---
+# Negatives are sampled per split region (confined within role; never across the
+# buffer/roles — ADR-0009/0011), using the shared `seed` above for reproducibility.
+neg_ratio: 1.0                      # PyG default 1:1 positive:negative (ADR-0011)
+hard_negative_share: 0.5            # fraction of negatives that are spatially-hard
+# "Spatially proximate" for a hard negative = endpoints within this many metres
+# (projected) yet unconnected — a genuine near-miss that forces the model past
+# "far apart => no edge" (ADR-0011). 500 m ~ a few city blocks; tunable.
+hard_negative_radius_m: 500
