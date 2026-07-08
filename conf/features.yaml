@@ -1,0 +1,43 @@
+# PHASE 3 feature configuration (ADR-0015 strategy, ADR-0016 leakage discipline).
+# No magic numbers in code; every default's origin is documented here.
+
+# --- Structural features (computed on the MESSAGE GRAPH only, ADR-0016) ---
+# Node centrality. ADR-0015 named betweenness; on ~240k nodes exact betweenness is
+# O(V*E) and intractable, so we use the APPROXIMATE k-pivot variant (networkx
+# betweenness_centrality(k=...)), which ADR-0015 explicitly sanctions ("use an
+# approximate/scalable variant if needed"). k pivots => k single-source shortest
+# paths. Measured cost on the Edmonton message graph: k=100 ~18s, k=300 ~61s — so
+# k=100 is the speed/fidelity default. Deterministic given `seed`.
+centrality: betweenness_approx     # betweenness_approx (the only implemented option)
+betweenness_k: 100                 # number of pivot samples; higher = more accurate, slower
+seed: 42                           # pivot-sampling seed (deterministic betweenness)
+
+# --- Attribute features (ADR-0015 axis 2) ---
+# highway one-hot over the 12 drivable classes. Low cardinality => one-hot is the
+# right encoding (Google ML: embeddings are for high-cardinality). MUST match the
+# graph.schema `highway` enum exactly (ADR-0005); validated at load.
+highway_classes:
+  - motorway
+  - trunk
+  - primary
+  - secondary
+  - tertiary
+  - unclassified
+  - residential
+  - motorway_link
+  - trunk_link
+  - primary_link
+  - secondary_link
+  - tertiary_link
+
+# --- Transforms (ADR-0016 fit-on-train-only) ---
+# Standardization (zero-mean/unit-variance) of continuous features. Fit statistics
+# are computed on the TRAIN rows only and applied to val/test; the fitted mean/std
+# are persisted in the .npz cache so inference/Edmonton apply identical transforms.
+scaler: standard                   # standard (zero-mean unit-var); only option implemented
+
+# --- Derived cache format (ADR-0007) ---
+# JSON is the source of truth. The dense numeric matrices are a derived cache.
+# torch>=2.6 is parked for pre-PHASE-4 (ADR-0007), so PHASE 3 emits a TORCH-FREE
+# .npz now; the PyG-ready .pt conversion happens at PHASE 4 after the torch upgrade.
+cache_format: npz                  # npz (torch-free) now; pt deferred to PHASE 4

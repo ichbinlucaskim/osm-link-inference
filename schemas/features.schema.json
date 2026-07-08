@@ -76,7 +76,11 @@
       ]
     },
     "node_feature_matrix": { "$ref": "#/$defs/matrix_shape" },
-    "edge_feature_matrix": { "$ref": "#/$defs/matrix_shape" }
+    "edge_feature_matrix": { "$ref": "#/$defs/matrix_shape" },
+    "pair_feature_matrix": {
+      "$ref": "#/$defs/matrix_shape",
+      "description": "Optional. SHAPE of the candidate-pair (scope=pair) structural feature matrix — rows are link-prediction candidates (supervision positives + sampled negatives). Present when pair-scope structural features (common_neighbors, adamic_adar, distance) are emitted (ADR-0015)."
+    }
   },
   "$defs": {
     "feature_name": {

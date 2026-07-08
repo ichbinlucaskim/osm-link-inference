@@ -22,14 +22,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
+from osm_link_inference.features import FeaturesResult, extract_features
 from osm_link_inference.split.negative_sampling import sample_negatives
 from osm_link_inference.split.spatial_split import load_split_config
 
-ARTIFACTS_DIR = Path(__file__).resolve().parents[1] / "artifacts"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ARTIFACTS_DIR = REPO_ROOT / "artifacts"
 SNAPSHOT = "2026-06-29"
 
 GraphFactory = Callable[[str], dict[str, Any]]
+FeaturesFactory = Callable[[str], FeaturesResult]
 
 
 def city_paths(city: str) -> tuple[Path, Path]:
@@ -68,6 +72,34 @@ def split_input() -> GraphFactory:
     def get(city: str) -> dict[str, Any]:
         if city not in cache:
             cache[city] = json.loads(city_paths(city)[1].read_text())
+        return cache[city]
+
+    return get
+
+
+@pytest.fixture(scope="session")
+def features_config() -> dict[str, Any]:
+    """conf/features.yaml, loaded once."""
+    cfg: dict[str, Any] = yaml.safe_load((REPO_ROOT / "conf" / "features.yaml").read_text())
+    return cfg
+
+
+@pytest.fixture(scope="session")
+def extracted_features(
+    real_graph: GraphFactory, sampled_split: GraphFactory, features_config: dict[str, Any]
+) -> FeaturesFactory:
+    """city -> PHASE 3 FeaturesResult, extracted ONCE per city (betweenness is ~18s).
+
+    Read-only and shared; the extractor is deterministic (seeded betweenness), so a
+    twice-run is identical (test_features_reproducible).
+    """
+    cache: dict[str, FeaturesResult] = {}
+
+    def get(city: str) -> FeaturesResult:
+        if city not in cache:
+            cache[city] = extract_features(
+                real_graph(city), sampled_split(city), features_config, do_validate=False
+            )
         return cache[city]
 
     return get

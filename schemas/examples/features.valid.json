@@ -35,5 +35,11 @@
     "n_cols": 16,
     "dtype": "float32",
     "cache_ref": "artifacts/features_calgary_2026-06-29.edge.pt"
+  },
+  "pair_feature_matrix": {
+    "n_rows": 247972,
+    "n_cols": 3,
+    "dtype": "float32",
+    "cache_ref": "artifacts/features_calgary_2026-06-29.pair.pt"
   }
 }
