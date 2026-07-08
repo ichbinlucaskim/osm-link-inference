@@ -1,0 +1,35 @@
+# PHASE 4 training configuration (ADR-0019). Shape only — training is not built yet.
+# No magic numbers in code; every default's origin is documented here.
+
+# --- Loss (ADR-0019) ---
+# Binary cross-entropy over positive (supervision) + negative (PHASE-2c) candidate
+# edges — the standard LP objective. pos_weight is the imbalance knob should the
+# realized positive:negative ratio drift from the PHASE-2c 1:1 (ADR-0011).
+loss: bce_with_logits        # BCEWithLogitsLoss (ADR-0019)
+pos_weight: 1.0              # 1.0 because PHASE-2c negatives are 1:1 (ADR-0011); tune if drift
+
+# --- Metrics (ADR-0019 / ADR-0011) ---
+# Imbalance-honest metrics only; accuracy is rejected (ADR-0011). Evaluated on the
+# PHASE-2 spatial TEST split for leakage-safe scores.
+metrics: [auc, ap, precision_at_k]
+precision_at_k_k: 100        # k for Precision@k; tune to the evaluation need
+
+# --- Batching: PyG LinkNeighborLoader (ADR-0019) ---
+# Neighbor sampling from edge-level inputs so we never load the full 240k-node graph.
+# num_neighbors is the per-hop fanout (2 hops matches encoder.num_layers=2). The loader
+# graph (edge_index) is MESSAGE edges only; the candidate pairs are edge_label_index
+# (the firewall, ADR-0010/0016). We pass the fixed PHASE-2c negatives, not random ones.
+num_neighbors: [10, 10]      # 2-hop fanout, ~10 neighbors/hop (scalable default; tune)
+batch_size: 4096             # candidate edges per mini-batch (loader batch_size kwarg)
+
+# --- Optimization (ADR-0019) ---
+optimizer: adam
+lr: 0.001                    # standard Adam LP starting point; tune
+weight_decay: 0.0
+epochs: 100                  # upper bound; early stopping governs actual length
+early_stopping_patience: 10  # stop after N epochs without val-AP improvement
+lr_schedule: none            # none | plateau; add if training plateaus
+
+# --- Reproducibility (CLAUDE.md / ADR-0019) ---
+# Seeds init, sampler, and shuffling so a twice-run matches within tolerance.
+seed: 42

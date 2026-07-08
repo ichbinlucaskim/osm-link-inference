@@ -1,0 +1,34 @@
+# PHASE 4 model configuration (ADR-0018). Shape only — the model is not built yet.
+# No magic numbers in code; every default's origin is documented here.
+
+# --- Encoder: 2-layer GraphSAGE (ADR-0018) ---
+# GraphSAGE is inductive (generalizes Calgary->Edmonton, ADR-0004) and keeps a
+# separate weight for the root node (SAGEConv: x_i' = W1 x_i + W2 * mean_j x_j), so a
+# road's own attributes are not averaged into its neighbourhood. 2 hops matches the
+# neighbor-sampling fanout in conf/train.yaml; missing-link inference is largely local.
+encoder:
+  type: graphsage            # graphsage (ADR-0018); gcn/gat rejected/deferred there
+  num_layers: 2              # 2-hop receptive field (local structure)
+  hidden_dim: 128            # per-layer width; tune vs the ~19-dim edge / 2-dim node inputs
+  out_dim: 64                # node embedding dimension fed to the decoder
+  aggregation: mean          # SAGEConv default neighbor aggregator
+  dropout: 0.5               # standard GNN regularization; tune
+
+# --- Decoder: HadamardMLP over pair embedding + PHASE-3 pair features (ADR-0018) ---
+# score(u,v) = MLP( concat[ z_u (elementwise*) z_v , pair_features(u,v) ] ) -> sigmoid.
+# HadamardMLP > dot product: it does not require homophily and can learn the dot
+# product as a special case (Flashlight, Wang et al. LoG 2022). The concatenated pair
+# features are the PHASE-3 hand-crafted signal (the NCN-direction baseline, ADR-0018).
+decoder:
+  type: hadamard_mlp         # hadamard_mlp (ADR-0018); dot_product rejected there
+  hidden_dims: [128, 64]     # MLP head widths
+  pair_features:             # concatenated PHASE-3 pair-scope features (ADR-0015)
+    - common_neighbors
+    - adamic_adar
+    - endpoint_distance_m
+  dropout: 0.5
+
+# --- Leakage (hard constraint, ADR-0010/0016/0018) ---
+# The encoder consumes the MESSAGE GRAPH ONLY; supervision/negative edges are targets,
+# never in message passing. Enforced in code and by a test (the PHASE-4 firewall).
+structural_source: message_graph   # const; mirrors features.schema
