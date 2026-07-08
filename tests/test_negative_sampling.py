@@ -1,22 +1,30 @@
-"""Tests for PHASE 2c negative sampling (ADR-0011): validity, confinement, repro."""
+"""Tests for PHASE 2c negative sampling (ADR-0011): validity, confinement, repro.
+
+City data is built once via the session-scoped fixtures in conftest.py
+(`real_graph`, `split_input`, `sampled_split`) — the ~240k-node sampler runs once
+per city instead of once per test. Fixture values are consumed read-only.
+"""
 
 from __future__ import annotations
 
-import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
+from osm_link_inference.contracts import validate
 from osm_link_inference.split.negative_sampling import sample_negatives
-from osm_link_inference.split.spatial_split import load_split_config, project_coords
+from osm_link_inference.split.spatial_split import project_coords
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-ARTIFACTS_DIR = REPO_ROOT / "artifacts"
-SNAPSHOT = "2026-06-29"
 CITIES = ("Calgary", "Edmonton")
+ARTIFACTS_DIR = Path(__file__).resolve().parents[1] / "artifacts"
+SNAPSHOT = "2026-06-29"
+
+# Matches conftest.GraphFactory; the session fixtures are injected by name.
+GraphFactory = Callable[[str], dict[str, Any]]
 
 
 def _paths(city: str) -> tuple[Path, Path]:
@@ -31,11 +39,6 @@ pytestmark = pytest.mark.skipif(
     not all(p.exists() for city in CITIES for p in _paths(city)),
     reason="PHASE 1b/2a/2b artifacts not built",
 )
-
-
-def _load(city: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    graph_path, split_path = _paths(city)
-    return json.loads(graph_path.read_text()), json.loads(split_path.read_text())
 
 
 def _real_edges(graph: dict[str, Any]) -> set[tuple[Any, Any]]:
@@ -63,11 +66,13 @@ def test_split_has_no_ml_dependency() -> None:
 
 
 @pytest.mark.parametrize("city", CITIES)
-def test_negatives_validity(city: str) -> None:
+def test_negatives_validity(
+    city: str, real_graph: GraphFactory, sampled_split: GraphFactory,
+    split_config: dict[str, Any],
+) -> None:
     """Every negative is a true non-edge, no self-loops, no duplicates; ~neg_ratio."""
-    graph, split = _load(city)
-    config = load_split_config()
-    out = sample_negatives(split, graph, config, do_validate=False)
+    graph = real_graph(city)
+    out = sampled_split(city)
     neg = out["negatives"]
     assert neg
 
@@ -81,26 +86,29 @@ def test_negatives_validity(city: str) -> None:
         seen.add(pair)
 
     realized = len(neg) / len(out["supervision_edges"])
-    assert abs(realized - config["neg_ratio"]) < 0.05, realized
+    assert abs(realized - split_config["neg_ratio"]) < 0.05, realized
 
 
 @pytest.mark.parametrize("city", CITIES)
-def test_spatial_confinement(city: str) -> None:
+def test_spatial_confinement(
+    city: str, real_graph: GraphFactory, sampled_split: GraphFactory
+) -> None:
     """Leakage guard: no negative spans differently-roled regions (ADR-0009/0011)."""
-    graph, split = _load(city)
-    config = load_split_config()
-    out = sample_negatives(split, graph, config, do_validate=False)
-    role_of = _role_of_node(graph, split)
+    graph = real_graph(city)
+    out = sampled_split(city)
+    role_of = _role_of_node(graph, out)
     cross = sum(1 for n in out["negatives"] if role_of.get(n["u"]) != role_of.get(n["v"]))
     assert cross == 0, f"{city}: {cross} negatives cross role regions"
 
 
 @pytest.mark.parametrize("city", CITIES)
-def test_hard_negatives_are_proximate_and_unconnected(city: str) -> None:
+def test_hard_negatives_are_proximate_and_unconnected(
+    city: str, real_graph: GraphFactory, sampled_split: GraphFactory,
+    split_config: dict[str, Any],
+) -> None:
     """Hard negatives: within radius AND unconnected; easy negatives are non-adjacent."""
-    graph, split = _load(city)
-    config = load_split_config()
-    out = sample_negatives(split, graph, config, do_validate=False)
+    graph = real_graph(city)
+    out = sampled_split(city)
 
     nodes = graph["nodes"]
     idx = {n["id"]: i for i, n in enumerate(nodes)}
@@ -109,7 +117,7 @@ def test_hard_negatives_are_proximate_and_unconnected(city: str) -> None:
     ba = out["block_assignment"]
     coords = project_coords(lons, float(ba["lat0"]), float(ba["lon0"]), lats)
     real = _real_edges(graph)
-    r2 = float(config["hard_negative_radius_m"]) ** 2
+    r2 = float(split_config["hard_negative_radius_m"]) ** 2
 
     for n in out["negatives"]:
         pair = (min(n["u"], n["v"]), max(n["u"], n["v"]))
@@ -119,23 +127,27 @@ def test_hard_negatives_are_proximate_and_unconnected(city: str) -> None:
             assert d2 <= r2, "hard negative beyond radius"
 
 
-def test_reproducibility_calgary() -> None:
-    """Twice-run produces byte-identical negatives (seed works)."""
-    graph, split = _load("Calgary")
-    config = load_split_config()
-    a = sample_negatives(split, graph, config, do_validate=False)
-    b = sample_negatives(split, graph, config, do_validate=False)
-    assert a["negatives"] == b["negatives"]
+def test_negatives_reproducible(
+    real_graph: GraphFactory, split_input: GraphFactory, sampled_split: GraphFactory,
+    split_config: dict[str, Any],
+) -> None:
+    """Seed determinism: a fresh sample is byte-identical to the shared fixture.
+
+    This both proves reproducibility AND that the once-sampled shared fixture is
+    faithful to a fresh sampling run (no fixture-caching artefact).
+    """
+    fresh = sample_negatives(
+        split_input("Calgary"), real_graph("Calgary"), split_config, do_validate=False
+    )
+    assert fresh["negatives"] == sampled_split("Calgary")["negatives"]
 
 
-def test_output_validates_against_schema() -> None:
+def test_output_validates_against_schema(sampled_split: GraphFactory) -> None:
     """The emitted split (with negatives) validates against split.schema.
 
-    sample_negatives validates internally at the producing boundary (do_validate
-    defaults True — validate-once, ADR-0014); it raises ContractError on an invalid
-    payload, so a successful return is the schema-validity assertion.
+    The shared fixture is sampled with do_validate=False (fast); this is the single
+    authoritative schema validation of the large 2c payload (validate-once, ADR-0014).
     """
-    graph, split = _load("Calgary")
-    config = load_split_config()
-    out = sample_negatives(split, graph, config)
+    out = sampled_split("Calgary")
+    validate(out, "split")
     assert out["negatives"]
