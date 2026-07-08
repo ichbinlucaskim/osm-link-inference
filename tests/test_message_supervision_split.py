@@ -10,7 +10,6 @@ from typing import Any
 import numpy as np
 import pytest
 
-from osm_link_inference.contracts import validate
 from osm_link_inference.split.message_supervision import message_supervision_split
 from osm_link_inference.split.spatial_split import (
     Arr,
@@ -68,8 +67,10 @@ def test_message_supervision_disjoint(city: str) -> None:
     """Core ADR-0010 invariant: message_edges ∩ supervision_edges = ∅."""
     split = _load_2a_split(city)
     config = load_split_config()
+    # message_supervision_split validates against split.schema internally (the
+    # producing boundary — validate-once, ADR-0014); a successful return is the
+    # schema-validity assertion.
     out = message_supervision_split(split, config)
-    validate(out, "split")
 
     message = set(out["message_edges"])
     supervision = set(out["supervision_edges"])

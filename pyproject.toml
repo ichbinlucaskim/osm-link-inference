@@ -28,6 +28,7 @@ dependencies = [
     "numpy==1.26.4",
     "pyyaml==6.0.1",
     "jsonschema==4.22.0",
+    "fastjsonschema==2.21.2",
 ]
 
 [project.optional-dependencies]
@@ -87,6 +88,7 @@ module = [
     "geopandas.*",
     "shapely.*",
     "jsonschema.*",
+    "fastjsonschema.*",
 ]
 ignore_missing_imports = true
 

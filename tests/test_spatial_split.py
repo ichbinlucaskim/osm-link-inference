@@ -77,8 +77,10 @@ def test_real_city_spatial_holdout(city: str) -> None:
     """Real city produces a valid split, hits target proportions, and is leak-free."""
     graph = json.loads(CITY_PAYLOADS[city].read_text())
     config = load_split_config()
-    split = spatial_holdout(graph, config)  # validates against split.schema internally
-    validate(split, "split")
+    # spatial_holdout validates against split.schema internally (the producing
+    # boundary — validate-once, ADR-0014); it raises ContractError on an invalid
+    # payload, so a successful return is the schema-validity assertion.
+    split = spatial_holdout(graph, config)
 
     # 2b/2c not implemented yet — those fields stay empty.
     assert split["message_edges"] == []

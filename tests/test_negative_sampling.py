@@ -10,7 +10,6 @@ from typing import Any
 import numpy as np
 import pytest
 
-from osm_link_inference.contracts import validate
 from osm_link_inference.split.negative_sampling import sample_negatives
 from osm_link_inference.split.spatial_split import load_split_config, project_coords
 
@@ -130,9 +129,13 @@ def test_reproducibility_calgary() -> None:
 
 
 def test_output_validates_against_schema() -> None:
-    """The emitted split (with negatives) validates against split.schema."""
+    """The emitted split (with negatives) validates against split.schema.
+
+    sample_negatives validates internally at the producing boundary (do_validate
+    defaults True — validate-once, ADR-0014); it raises ContractError on an invalid
+    payload, so a successful return is the schema-validity assertion.
+    """
     graph, split = _load("Calgary")
     config = load_split_config()
-    out = sample_negatives(split, graph, config)  # validates internally
-    validate(out, "split")
+    out = sample_negatives(split, graph, config)
     assert out["negatives"]
