@@ -26,11 +26,13 @@ def main() -> int:
     config = load_split_config()
     for city in CITIES:
         split_path = ARTIFACTS_DIR / f"split_{city}_{SNAPSHOT}.json"
-        if not split_path.exists():
-            print(f"{city}: [2a] split not found ({split_path}); run run_split.py first.")
+        graph_path = ARTIFACTS_DIR / f"graph_{city}_{SNAPSHOT}.json"
+        if not split_path.exists() or not graph_path.exists():
+            print(f"{city}: [2a] split or graph not found; run build_graph/run_split.py first.")
             return 1
         split = json.loads(split_path.read_text(encoding="utf-8"))
-        updated = message_supervision_split(split, config)
+        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+        updated = message_supervision_split(split, graph, config)
         split_path.write_text(json.dumps(updated), encoding="utf-8")
 
         s = updated["splits"]

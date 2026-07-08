@@ -2,6 +2,10 @@
 
 - Status: Accepted
 - Date: 2026-06-30
+- Strengthened by: **ADR-0020 (2026-07-08)** — the `message ∩ supervision = ∅`
+  invariant below is raised from **edge-ID** to **node-pair** level, because parallel
+  edges (same intersection pair, different edge IDs) can leak a supervision positive
+  into the message graph. [2b] now enforces node-pair disjointness. See ADR-0020.
 
 ## Context
 
