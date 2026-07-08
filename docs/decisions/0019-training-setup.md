@@ -41,6 +41,17 @@ controlled, but the metrics must still be imbalance-honest. Training must scale 
 - **Reproducibility (CLAUDE.md):** all RNG (init, sampler, shuffling) seeded from
   `conf/train.yaml`; a twice-run must match within tolerance.
 
+## Implementation note — pyg-lib prerequisite (verified 2026-07-08)
+
+`LinkNeighborLoader`'s neighbor sampling requires a compiled backend
+(`pyg-lib` or `torch-sparse`); without one it raises
+`ImportError: 'NeighborSampler' requires either 'pyg-lib' or 'torch-sparse'`. This is
+the "compiled extras" ADR-0007 anticipated. A compatible wheel exists and is adopted:
+`pyg-lib==0.5.0+pt26` (cp311, macОS-arm64 `universal2`, built for torch 2.6), installed
+from the PyG wheel index (`-f https://data.pyg.org/whl/torch-2.6.0+cpu.html`) — it is
+not on PyPI, so it stays out of the hard `[ml]` pins and is a documented install step.
+The batching design (neighbor sampling over message edges only) is unchanged.
+
 ## Consequences
 
 - Defines `conf/model.yaml` (encoder dims/layers/dropout/aggregation, decoder MLP

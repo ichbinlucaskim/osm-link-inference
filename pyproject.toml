@@ -41,6 +41,11 @@ ml = [
     # is the matched PyG release with cp311/macOS-arm64 wheels (ADR-0007 Resolved note).
     "torch==2.6.0",
     "torch-geometric==2.6.1",
+    # pyg-lib provides the compiled neighbor-sampling backend LinkNeighborLoader needs
+    # (ADR-0019). It is NOT on PyPI — install from the PyG wheel index:
+    #   pip install pyg-lib==0.5.0 -f https://data.pyg.org/whl/torch-2.6.0+cpu.html
+    # (cp311 / macOS-arm64 universal2 wheel verified for torch 2.6). Left unpinned here
+    # so `pip install .[ml]` does not fail resolving it from PyPI; see ADR-0019.
 ]
 dev = [
     "ruff==0.5.5",

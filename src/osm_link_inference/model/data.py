@@ -69,9 +69,10 @@ def build_pyg_data(
 
     data = Data(
         x=torch.as_tensor(node_features, dtype=torch.float32),
-        edge_index=torch.as_tensor(message_edge_index, dtype=torch.long),
+        # .contiguous(): pyg-lib's neighbor sampler requires contiguous edge tensors.
+        edge_index=torch.as_tensor(message_edge_index, dtype=torch.long).contiguous(),
         edge_attr=torch.as_tensor(edge_features, dtype=torch.float32),
-        edge_label_index=torch.as_tensor(pair_index.T, dtype=torch.long),
+        edge_label_index=torch.as_tensor(pair_index.T, dtype=torch.long).contiguous(),
         edge_label=torch.as_tensor(pair_label, dtype=torch.float32),
         num_nodes=n_nodes,
     )

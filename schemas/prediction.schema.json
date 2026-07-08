@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://osm-link-inference/schemas/prediction.schema.json",
+  "title": "PHASE 4 link-prediction output",
+  "description": "Contract for the model's predictions on candidate node pairs (PHASE 4, ADR-0019). Each candidate carries the raw sigmoid probability of a link existing between u and v. Evaluated on the leakage-safe PHASE-2 spatial test split. The optional `attribute` block is a placeholder for the future attribute-inference head (not populated by the link-prediction model).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "region", "model_id", "edge_candidates"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "region": { "type": "string" },
+    "snapshot_date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "model_id": {
+      "type": "string",
+      "description": "Model identifier (e.g. sage_hadamard_v1) — ADR-0018 architecture tag."
+    },
+    "checkpoint": {
+      "type": "string",
+      "description": "Path/ref to the gitignored checkpoint the predictions came from (ADR-0007)."
+    },
+    "edge_candidates": {
+      "type": "array",
+      "description": "Predicted link probability per candidate node pair (test split).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["u", "v", "prob"],
+        "properties": {
+          "u": { "$ref": "#/$defs/id" },
+          "v": { "$ref": "#/$defs/id" },
+          "prob": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Raw sigmoid probability that a link exists between u and v."
+          }
+        }
+      }
+    },
+    "attribute": {
+      "type": ["object", "null"],
+      "description": "Placeholder for the future attribute-inference head; null for link prediction."
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": ["integer", "string"],
+      "description": "OSM-style node id."
+    }
+  }
+}

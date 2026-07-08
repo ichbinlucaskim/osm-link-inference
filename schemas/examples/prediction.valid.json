@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0.0",
+  "region": "calgary",
+  "snapshot_date": "2026-06-29",
+  "model_id": "sage_hadamard_v1",
+  "checkpoint": "artifacts/model_calgary_2026-06-29.pt",
+  "edge_candidates": [
+    { "u": 251427150, "v": 11849287409, "prob": 0.87 },
+    { "u": 277743023, "v": 13971634852, "prob": 0.12 },
+    { "u": 100, "v": 200, "prob": 0.5 }
+  ],
+  "attribute": null
+}

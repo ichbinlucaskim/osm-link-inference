@@ -30,6 +30,12 @@ epochs: 100                  # upper bound; early stopping governs actual length
 early_stopping_patience: 10  # stop after N epochs without val-AP improvement
 lr_schedule: none            # none | plateau; add if training plateaus
 
+# --- Logging (ADR-0019 — streaming step/epoch progress) ---
+# Print a step line every log_every batches so a long run visibly advances (a loop
+# that never logs looks wedged). Also per-epoch summary + checkpoint/early-stop lines.
+log_every: 10                # step-log cadence in batches (< batches/epoch so progress
+                             # is visible intra-epoch; the last step always logs too)
+
 # --- Reproducibility (CLAUDE.md / ADR-0019) ---
 # Seeds init, sampler, and shuffling so a twice-run matches within tolerance.
 seed: 42

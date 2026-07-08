@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0.0",
+  "region": "calgary",
+  "model_id": "sage_hadamard_v1",
+  "edge_candidates": [
+    { "u": 251427150, "v": 11849287409, "prob": 1.5 }
+  ]
+}
