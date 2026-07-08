@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0.0",
+  "region": "alberta",
+  "snapshot_date": "2026-06-29",
+  "fit_on": "all",
+  "structural_source": "message_graph",
+  "derives_from_split": {
+    "strategy": "spatial_holdout",
+    "snapshot_date": "2026-06-29"
+  },
+  "structural_features": [
+    { "name": "degree", "scope": "node" }
+  ],
+  "attribute_features": [
+    { "name": "highway_onehot", "observed_only": false }
+  ],
+  "excluded": ["raw_lon", "raw_lat"],
+  "node_feature_matrix": {
+    "n_rows": 242615,
+    "n_cols": 14,
+    "dtype": "float32",
+    "cache_ref": "artifacts/features_calgary_2026-06-29.node.pt"
+  },
+  "edge_feature_matrix": {
+    "n_rows": 261067,
+    "n_cols": 16,
+    "dtype": "float32",
+    "cache_ref": "artifacts/features_calgary_2026-06-29.edge.pt"
+  }
+}

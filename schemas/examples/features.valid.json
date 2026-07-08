@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0.0",
+  "region": "alberta",
+  "snapshot_date": "2026-06-29",
+  "fit_on": "train_only",
+  "structural_source": "message_graph",
+  "derives_from_split": {
+    "strategy": "spatial_holdout",
+    "snapshot_date": "2026-06-29"
+  },
+  "structural_features": [
+    { "name": "degree", "scope": "node" },
+    { "name": "betweenness", "scope": "node" },
+    { "name": "common_neighbors", "scope": "pair" },
+    { "name": "adamic_adar", "scope": "pair" },
+    { "name": "endpoint_distance_m", "scope": "pair" }
+  ],
+  "attribute_features": [
+    { "name": "highway_onehot", "observed_only": false },
+    { "name": "length_m", "observed_only": false },
+    { "name": "lanes", "observed_only": true },
+    { "name": "maxspeed", "observed_only": true },
+    { "name": "oneway", "observed_only": true },
+    { "name": "lanes_observed", "observed_only": false }
+  ],
+  "excluded": ["raw_lon", "raw_lat"],
+  "node_feature_matrix": {
+    "n_rows": 242615,
+    "n_cols": 14,
+    "dtype": "float32",
+    "cache_ref": "artifacts/features_calgary_2026-06-29.node.pt"
+  },
+  "edge_feature_matrix": {
+    "n_rows": 261067,
+    "n_cols": 16,
+    "dtype": "float32",
+    "cache_ref": "artifacts/features_calgary_2026-06-29.edge.pt"
+  }
+}
