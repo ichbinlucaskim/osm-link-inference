@@ -3,6 +3,33 @@
 - Status: Accepted
 - Date: 2026-06-30
 
+## Resolution — torch upgrade (2026-07-08)
+
+The parked `torch>=2.6` upgrade (the pre-PHASE-4 prerequisite for CVE-2025-32434)
+is **resolved**. Adopted in the `[ml]` extra, verified against official sources +
+empirically on this platform (Python 3.11 / macOS arm64):
+
+- **`torch==2.6.0`** — 2.6.0 is the patched version for **CVE-2025-32434**
+  (`torch.load` RCE even with `weights_only=True`; affects `<=2.5.1`, CVSS 9.3,
+  GHSA-53q9-r3pm-6pq6) and the release that flips the `weights_only` secure
+  default. cp311/macOS-arm64 wheel confirmed on PyPI.
+- **`torch-geometric==2.6.1`** — the matched PyG release; PyG's core package does
+  not hard-pin torch (`requires_python>=3.8`), so it is compatible with torch 2.6;
+  cp311 wheel confirmed. PyG publishes binaries for torch 2.6/2.7/2.8.
+- **`weights_only` — empirically verified.** In 2.6.0 the `torch.load` *signature*
+  default is the sentinel `weights_only=None`, which resolves to **True** at
+  runtime: a default `torch.load` of an arbitrary-class pickle is **rejected**
+  (`UnpicklingError: Weights only load failed`), while explicit `weights_only=False`
+  remains the opt-in escape hatch. This is the security property this ADR relies on
+  when we begin emitting/loading `.pt` caches at PHASE 4.
+- **PHASE-4 note (not a change now):** basic `Data(x, edge_index, edge_attr)`
+  construction is unchanged from PyG 2.5.3; the compiled extras
+  (`torch-scatter`/`torch-sparse`) are optional (`pyg-lib`) and not needed for
+  `Data`. A full PyG 2.5→2.6 changelog review is a PHASE-4 implementation-time check.
+
+The environment is now on secure torch≥2.6. `.pt` emission (converting the PHASE-3
+`.npz` caches to PyG `Data` `.pt`) remains deferred to PHASE 4 per the Decision below.
+
 ## Context
 
 This decision governs how data is serialized across every phase (2→14), so it is

@@ -35,8 +35,12 @@ dependencies = [
 # ML stack is intentionally excluded from the default install: it is heavy and
 # not needed for the data-governance / inspection work in the current phase.
 ml = [
-    "torch==2.3.1",
-    "torch-geometric==2.5.3",
+    # torch>=2.6 required: 2.3.1 is in the CVE-2025-32434 range (torch.load RCE even
+    # with weights_only=True; affects <=2.5.1, patched in 2.6.0). 2.6.0 also flips the
+    # weights_only=True secure default. torch-geometric does not hard-pin torch; 2.6.1
+    # is the matched PyG release with cp311/macOS-arm64 wheels (ADR-0007 Resolved note).
+    "torch==2.6.0",
+    "torch-geometric==2.6.1",
 ]
 dev = [
     "ruff==0.5.5",
