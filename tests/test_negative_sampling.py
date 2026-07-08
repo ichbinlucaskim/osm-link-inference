@@ -7,7 +7,6 @@ per city instead of once per test. Fixture values are consumed read-only.
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -56,13 +55,9 @@ def _role_of_node(graph: dict[str, Any], split: dict[str, Any]) -> dict[Any, str
     return role_of
 
 
-def test_split_has_no_ml_dependency() -> None:
-    """Negative sampling is combinatorial, not ML — no torch/model/training import."""
-    import osm_link_inference.split.negative_sampling  # noqa: F401
-
-    assert "torch" not in sys.modules
-    assert "osm_link_inference.model" not in sys.modules
-    assert "osm_link_inference.training" not in sys.modules
+def test_split_has_no_ml_dependency(import_is_torch_free) -> None:  # type: ignore[no-untyped-def]
+    """Negative sampling is combinatorial, not ML — importing it must not pull in torch."""
+    assert import_is_torch_free("osm_link_inference.split.negative_sampling")
 
 
 @pytest.mark.parametrize("city", CITIES)

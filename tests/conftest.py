@@ -17,6 +17,8 @@ copy; none currently do.
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -43,6 +45,24 @@ def city_paths(city: str) -> tuple[Path, Path]:
         ARTIFACTS_DIR / f"graph_{c}_{SNAPSHOT}.json",
         ARTIFACTS_DIR / f"split_{c}_{SNAPSHOT}.json",
     )
+
+
+@pytest.fixture(scope="session")
+def import_is_torch_free() -> Callable[[str], bool]:
+    """Return a checker: does importing `module` (in a fresh interpreter) avoid torch?
+
+    Robust ML-boundary check (ADR: core deterministic modules stay torch-free). A fresh
+    subprocess is required because torch, once any ml test imports it, stays in this
+    process's sys.modules for the whole session — so a global `"torch" not in
+    sys.modules` assertion is unreliable. This imports the core module alone and checks
+    torch was not pulled in transitively.
+    """
+
+    def check(module: str) -> bool:
+        code = f"import {module}, sys; sys.exit(1 if 'torch' in sys.modules else 0)"
+        return subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+    return check
 
 
 @pytest.fixture(scope="session")

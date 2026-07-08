@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -53,13 +52,9 @@ def _load_2a_split(city: str) -> dict[str, Any]:
     return split
 
 
-def test_split_has_no_ml_dependency() -> None:
-    """The message/supervision split is set partitioning, not ML — no torch/model."""
-    import osm_link_inference.split.message_supervision  # noqa: F401
-
-    assert "torch" not in sys.modules
-    assert "osm_link_inference.model" not in sys.modules
-    assert "osm_link_inference.training" not in sys.modules
+def test_split_has_no_ml_dependency(import_is_torch_free) -> None:  # type: ignore[no-untyped-def]
+    """The message/supervision split is set partitioning, not ML — no torch import."""
+    assert import_is_torch_free("osm_link_inference.split.message_supervision")
 
 
 @pytest.mark.parametrize("city", CITIES)

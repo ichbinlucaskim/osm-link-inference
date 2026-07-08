@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import copy
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -133,13 +132,9 @@ def test_validate_graph_does_not_mutate_payload() -> None:
     assert payload == before
 
 
-def test_gate_has_no_ml_dependency() -> None:
-    """The gate is deterministic: it pulls in neither torch nor model/training."""
-    import osm_link_inference.data.validation_gate  # noqa: F401
-
-    assert "torch" not in sys.modules
-    assert "osm_link_inference.model" not in sys.modules
-    assert "osm_link_inference.training" not in sys.modules
+def test_gate_has_no_ml_dependency(import_is_torch_free) -> None:  # type: ignore[no-untyped-def]
+    """The gate is deterministic: importing it must not pull in torch."""
+    assert import_is_torch_free("osm_link_inference.data.validation_gate")
 
 
 @pytest.mark.skipif(

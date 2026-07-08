@@ -32,3 +32,7 @@ decoder:
 # The encoder consumes the MESSAGE GRAPH ONLY; supervision/negative edges are targets,
 # never in message passing. Enforced in code and by a test (the PHASE-4 firewall).
 structural_source: message_graph   # const; mirrors features.schema
+
+# --- Reproducibility (ADR-0019 / CLAUDE.md) ---
+# Seeds weight initialization so two constructions produce identical initial weights.
+seed: 42

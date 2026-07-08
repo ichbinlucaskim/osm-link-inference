@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -46,13 +45,9 @@ def test_strategy_random_is_rejected() -> None:
         validate(payload, "split")
 
 
-def test_split_has_no_ml_dependency() -> None:
-    """The spatial split is geometry, not ML: no torch / model / training import."""
-    import osm_link_inference.split.spatial_split  # noqa: F401
-
-    assert "torch" not in sys.modules
-    assert "osm_link_inference.model" not in sys.modules
-    assert "osm_link_inference.training" not in sys.modules
+def test_split_has_no_ml_dependency(import_is_torch_free) -> None:  # type: ignore[no-untyped-def]
+    """The spatial split is geometry, not ML: importing it must not pull in torch."""
+    assert import_is_torch_free("osm_link_inference.split.spatial_split")
 
 
 @pytest.mark.skipif(

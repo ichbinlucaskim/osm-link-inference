@@ -8,7 +8,6 @@ or raw coordinate leaks in. City features are built once via the session-scoped
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -51,13 +50,9 @@ def _node_train_mask(graph: dict[str, Any], split: dict[str, Any]) -> NDArray[np
     return mask
 
 
-def test_features_have_no_ml_dependency() -> None:
-    """Feature extraction is numpy/networkx, not ML — no torch/model/training import."""
-    import osm_link_inference.features.extract  # noqa: F401
-
-    assert "torch" not in sys.modules
-    assert "osm_link_inference.model" not in sys.modules
-    assert "osm_link_inference.training" not in sys.modules
+def test_features_have_no_ml_dependency(import_is_torch_free) -> None:  # type: ignore[no-untyped-def]
+    """Feature extraction is numpy/networkx, not ML — importing it must not pull in torch."""
+    assert import_is_torch_free("osm_link_inference.features.extract")
 
 
 @pytest.mark.parametrize("city", CITIES)
