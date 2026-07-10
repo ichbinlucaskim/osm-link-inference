@@ -7,6 +7,9 @@ validate against prediction.schema. Requires the [ml] extra + pyg-lib.
 
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
+
 import numpy as np
 import pytest
 import torch
@@ -108,6 +111,19 @@ def test_startup_and_epoch_logs_present() -> None:
     assert any(line.startswith("[startup]") for line in logs)
     assert any("| step " in line for line in logs)
     assert any("val_AUC" in line and "val_AP" in line for line in logs)
+
+
+def test_per_city_checkpoint_names_do_not_overwrite() -> None:
+    """Per-city checkpoint names (ADR-0026): two cities write two distinct files."""
+    td = _synth_td()
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d)
+        for name in ("checkpoint_calgary.pt", "checkpoint_edmonton.pt"):
+            model = build_model(_MODEL_CFG, in_dim=2, pair_dim=PAIR_DIM)
+            train(td, model, _CFG, device="cpu", out_dir=out, checkpoint_name=name,
+                  log=lambda _m: None)
+        saved = sorted(p.name for p in out.glob("checkpoint_*.pt"))
+    assert saved == ["checkpoint_calgary.pt", "checkpoint_edmonton.pt"], saved
 
 
 def test_predictions_validate_against_schema() -> None:

@@ -8,11 +8,14 @@
 loss: bce_with_logits        # BCEWithLogitsLoss (ADR-0019)
 pos_weight: 1.0              # 1.0 because PHASE-2c negatives are 1:1 (ADR-0011); tune if drift
 
-# --- Metrics (ADR-0019 / ADR-0011) ---
+# --- Metrics (ADR-0019 / ADR-0011 / ADR-0021) ---
 # Imbalance-honest metrics only; accuracy is rejected (ADR-0011). Evaluated on the
-# PHASE-2 spatial TEST split for leakage-safe scores.
-metrics: [auc, ap, precision_at_k]
+# PHASE-2 spatial TEST split for leakage-safe scores. ADR-0021 makes Hits@K / MRR the
+# PRIMARY LP metrics (OGB standard; AUC is weak under hard negatives) while AUC/AP/P@k
+# are still reported for continuity. Ranking is per positive vs the pooled negatives.
+metrics: [hits_at_k, mrr, auc, ap, precision_at_k]
 precision_at_k_k: 100        # k for Precision@k; tune to the evaluation need
+hits_k: [20, 50, 100]        # K values for Hits@K (ADR-0021; OGB uses 20/50/100)
 
 # --- Batching: PyG LinkNeighborLoader (ADR-0019) ---
 # Neighbor sampling from edge-level inputs so we never load the full 240k-node graph.

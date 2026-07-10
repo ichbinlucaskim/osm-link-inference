@@ -54,8 +54,10 @@ def main() -> int:
     npz = np.load(npz_path)
     td = load_training_data(graph, split, npz)
 
+    ckpt_name = f"checkpoint_{city}.pt"  # per-city — two cities never overwrite (ADR-0026)
     model = build_model(model_cfg, in_dim=td.in_dim, pair_dim=td.pair_dim)
-    summary = train(td, model, train_cfg, device=args.device, out_dir=ARTIFACTS_DIR)
+    summary = train(td, model, train_cfg, device=args.device, out_dir=ARTIFACTS_DIR,
+                    checkpoint_name=ckpt_name)
 
     # Emit prediction.schema-valid test predictions.
     predictions = predict(td, model, train_cfg, device=args.device)
@@ -64,7 +66,7 @@ def main() -> int:
         "region": city,
         "snapshot_date": SNAPSHOT,
         "model_id": f"sage_hadamard_v1_{city}",
-        "checkpoint": "artifacts/checkpoint_best.pt",
+        "checkpoint": f"artifacts/{ckpt_name}",
         "edge_candidates": predictions,
         "attribute": None,
     }

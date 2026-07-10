@@ -23,10 +23,10 @@ from typing import Any
 
 import numpy as np
 import torch
-from numpy.typing import NDArray
 from torch_geometric.data import Data
 from torch_geometric.loader import LinkNeighborLoader
 
+from osm_link_inference.eval.metrics import evaluate_scores
 from osm_link_inference.model.gnn import LinkPredictor
 from osm_link_inference.training.data import RoleCandidates, TrainingData
 
@@ -46,39 +46,8 @@ def seed_everything(seed: int) -> None:
     torch.manual_seed(seed)
 
 
-# ---------------------------------------------------------------- metrics (numpy)
-def _auc(scores: NDArray[Any], labels: NDArray[Any]) -> float:
-    """ROC-AUC via the Mann-Whitney rank statistic. Undefined -> nan."""
-    pos = labels == 1
-    n_pos, n_neg = int(pos.sum()), int((labels == 0).sum())
-    if n_pos == 0 or n_neg == 0:
-        return float("nan")
-    # Tie-averaged ascending ranks (Mann-Whitney U).
-    _, inv, counts = np.unique(scores, return_inverse=True, return_counts=True)
-    csum = np.cumsum(counts)
-    avg_rank = (csum - counts + 1 + csum) / 2.0  # per unique value, in ascending order
-    ranks = avg_rank[inv]
-    return float((ranks[pos].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
-
-
-def _average_precision(scores: NDArray[Any], labels: NDArray[Any]) -> float:
-    """Average precision (area under PR). Undefined (no positives) -> nan."""
-    if labels.sum() == 0:
-        return float("nan")
-    order = np.argsort(-scores)
-    y = labels[order]
-    tp = np.cumsum(y)
-    precision = tp / np.arange(1, len(y) + 1)
-    return float((precision * y).sum() / y.sum())
-
-
-def _precision_at_k(scores: NDArray[Any], labels: NDArray[Any], k: int) -> float:
-    """Fraction of the top-k highest-scored candidates that are positive."""
-    k = min(k, len(scores))
-    if k == 0:
-        return float("nan")
-    top = np.argsort(-scores)[:k]
-    return float(labels[top].mean())
+# Metrics (AUC/AP/P@k/Hits@K/MRR) live in the torch-free eval.metrics module and are
+# shared with the encoder-lift baseline (ADR-0021).
 
 
 # ---------------------------------------------------------------- loaders / eval
@@ -96,11 +65,16 @@ def _make_loader(
     )
 
 
+def _hits_ks(config: dict[str, Any]) -> list[int]:
+    """Configured Hits@K values (ADR-0021), defaulting to precision_at_k_k."""
+    return [int(x) for x in config.get("hits_k", [int(config["precision_at_k_k"])])]
+
+
 @torch.no_grad()
 def _evaluate(
     model: LinkPredictor, data: Data, cands: RoleCandidates, config: dict[str, Any], device: str
-) -> tuple[float, float, float]:
-    """Batched forward over `cands`; return (AUC, AP, P@k) on the pooled scores."""
+) -> dict[str, float]:
+    """Batched forward over `cands`; pooled AUC/AP/P@k and Hits@K/MRR (ADR-0019/0021)."""
     model.eval()
     loader = _make_loader(data, cands, config, shuffle=False)
     scores, labels = [], []
@@ -112,8 +86,7 @@ def _evaluate(
         scores.append(torch.sigmoid(logits).cpu().numpy())
         labels.append(label.cpu().numpy())
     s, y = np.concatenate(scores), np.concatenate(labels)
-    k = int(config["precision_at_k_k"])
-    return _auc(s, y), _average_precision(s, y), _precision_at_k(s, y, k)
+    return evaluate_scores(s, y, k=int(config["precision_at_k_k"]), ks=_hits_ks(config))
 
 
 def train(
@@ -123,12 +96,14 @@ def train(
     *,
     device: str = "cpu",
     out_dir: Path | None = None,
+    checkpoint_name: str = "checkpoint_best.pt",
     log: Logger = _log,
 ) -> dict[str, Any]:
     """Train the link predictor (ADR-0019). Returns a summary dict.
 
-    Emits streaming step/epoch logs; saves the best checkpoint and test predictions
-    to `out_dir` (gitignored artifacts) when provided.
+    Emits streaming step/epoch logs; saves the best checkpoint (`out_dir/checkpoint_name`
+    — pass a per-city name so two cities don't overwrite each other) and, when `out_dir`
+    is provided, is the caller's cue to also emit test predictions.
     """
     seed_everything(int(config["seed"]))
     model = model.to(device)
@@ -141,6 +116,7 @@ def train(
     total_batches = len(train_loader)
     log_every = int(config["log_every"])
     k = int(config["precision_at_k_k"])
+    hits0 = _hits_ks(config)[0]
 
     log(
         f"[startup] device={device} | message_edges={td.data.edge_index.shape[1]:,} "
@@ -173,18 +149,20 @@ def train(
                     f"| lr {lr:g} | elapsed {time.perf_counter() - t0:.1f}s"
                 )
 
-        val_auc, val_ap, val_pk = _evaluate(model, td.data, td.val, config, device)
+        vm = _evaluate(model, td.data, td.val, config, device)
+        val_ap = vm["ap"]
         is_best = val_ap > best_ap
         log(
             f"epoch {epoch} | train_loss {running / max(total_batches, 1):.4f} "
-            f"| val_AUC {val_auc:.4f} | val_AP {val_ap:.4f} | val_P@{k} {val_pk:.4f} "
+            f"| val_AUC {vm['auc']:.4f} | val_AP {val_ap:.4f} | val_MRR {vm['mrr']:.4f} "
+            f"| val_Hits@{hits0} {vm[f'hits@{hits0}']:.4f} | val_P@{k} {vm['p@k']:.4f} "
             f"| epoch_time {time.perf_counter() - t0:.1f}s | {'BEST' if is_best else ''}"
         )
 
         if is_best:
             best_ap, best_epoch, patience = val_ap, epoch, 0
             if out_dir is not None:
-                ckpt = out_dir / "checkpoint_best.pt"
+                ckpt = out_dir / checkpoint_name
                 torch.save({"model_state": model.state_dict(), "epoch": epoch,
                             "val_ap": val_ap}, ckpt)
                 log(f"[checkpoint] saved best (val_AP={val_ap:.4f}) -> {ckpt.name}")
