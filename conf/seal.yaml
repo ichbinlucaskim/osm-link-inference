@@ -1,0 +1,49 @@
+# SEAL/DRNL proposed-method configuration (ADR-0024 architecture + ADR-0025 scalability).
+# SHAPE ONLY — the SEAL model is not built yet. No magic numbers in code; every default's
+# origin is documented here. Optimization/loss/metrics are SHARED with conf/train.yaml
+# (Adam, BCEWithLogitsLoss, AUC/AP/Hits@K/MRR — ADR-0019/0021); this file adds only the
+# subgraph-extraction + subgraph-GNN shape.
+
+# --- Enclosing subgraph extraction (ADR-0024 def, ADR-0025 caps) ---
+# Per candidate pair (u,v): the h-hop enclosing subgraph on the MESSAGE graph only
+# (leakage firewall — the candidate's own edge is never in the message graph, ADR-
+# 0010/0020/0023). SEAL empirically shows "performance typically does not increase after
+# h >= 3", and road missing-links are local (ADR-0022), so h=2 is the default; h=1 is the
+# cheaper fallback. NEVER >= 3.
+h: 2                          # enclosing-subgraph radius (hops); SEAL small-h regime
+
+# ScaLed cost control (arXiv 2206.12004): enclosing-subgraph sizes are high-variance and
+# expensive on large graphs; cap each subgraph and, when the h-hop ball exceeds the cap,
+# SAMPLE it via random walks from the two targets. Bounds per-subgraph work to a constant
+# so total cost is O(candidates * max_subgraph_nodes), not an O(N^2) blow-up.
+max_subgraph_nodes: 64        # hard cap on nodes per enclosing subgraph (ScaLed-style)
+subgraph_sampling: random_walk  # random_walk (ScaLed) | full (no sampling; only safe for h=1)
+num_walks: 16                 # ScaLed random walks per target when over the cap
+walk_length: 8                # steps per walk (~ reaches the h-hop ball on a ~2.7-deg graph)
+seed: 42                      # seeds walk sampling — reproducible subgraphs (CLAUDE.md)
+
+# Fail-fast budget guard (ADR-0025: "cap harder / sample more — never grind"). If the
+# projected total extraction time for a role exceeds this, the run ABORTS with an
+# instruction to lower the caps, instead of silently grinding (the wedged-run lesson).
+extraction_budget_min: 30     # minutes; projected from the first 1k candidates' rate
+
+# --- Double-Radius Node Labeling (DRNL, ADR-0024) ---
+# fl(i) = 1 + min(d_iu, d_iv) + (d//2)*((d//2) + (d%2) - 1), d = d_iu + d_iv; targets -> 1;
+# unreachable (d_iu or d_iv = inf) -> 0; each distance computed with the OTHER target
+# removed (SEAL def). Labels grow with distance, so cap them (labels >= cap share a bucket)
+# to bound the label-embedding table.
+drnl_label_cap: 50            # max distinct DRNL label id; higher labels clamp to this
+
+# --- Subgraph GNN (ADR-0024) — small, graph-level pooling to one link logit ---
+# Consumes the DRNL-labeled enclosing subgraph — node input = ONE-HOT of the capped DRNL
+# label (drnl_label_cap+1 dims, parameter-free) concatenated with the global node
+# features — message-passes, pools to a single link-existence logit. Kept small (local
+# subgraphs + capped size) — SEAL's signal is the labeling, not encoder depth.
+encoder:
+  type: graphsage             # reuse the proven inductive conv (ADR-0018); DGCNN optional later
+  num_layers: 3               # subgraph GNN depth (SEAL commonly 3); tune
+  hidden_dim: 32              # per-layer width; small — subgraphs are <= max_subgraph_nodes
+  dropout: 0.5                # standard GNN regularization; tune
+pooling: sum                  # graph-level readout to the link logit: sum (order-invariant,
+                              # size-aware — subgraph size is itself signal) | mean | sort
+                              # (DGCNN SortPooling deferred)
