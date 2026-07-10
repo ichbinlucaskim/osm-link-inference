@@ -36,6 +36,11 @@ def main() -> int:
         split_path.write_text(json.dumps(updated), encoding="utf-8")
 
         s = updated["splits"]
+        # Per-region message counts — the ADR-0023 fix: val/test now have message edges.
+        msg = set(updated["message_edges"])
+        per_region = {
+            role: sum(1 for eid in s[role] if eid in msg) for role in ("train", "val", "test")
+        }
         print(f"\n===== {city} message/supervision split =====")
         print(
             f"  train region={len(s['train']):,}  val={len(s['val']):,}  test={len(s['test']):,}"
@@ -43,13 +48,19 @@ def main() -> int:
         print(
             f"  message_edges={len(updated['message_edges']):,}  "
             f"supervision_edges={len(updated['supervision_edges']):,}  "
-            f"(disjoint_train_ratio={config['disjoint_train_ratio']})"
+            f"(train_ratio={config['disjoint_train_ratio']} vt_ratio="
+            f"{config['val_test_supervision_ratio']})"
+        )
+        print(
+            f"  message edges per region (ADR-0023): train={per_region['train']:,} "
+            f"val={per_region['val']:,} test={per_region['test']:,} "
+            f"(val/test were 0 pre-0023)"
         )
         disjoint = set(updated["message_edges"]).isdisjoint(updated["supervision_edges"])
         print(f"  message ∩ supervision = ∅ : {disjoint}")
         print(f"  updated split -> {split_path}")
 
-    print("\nPHASE 2b complete: message/supervision split populated and disjoint.")
+    print("\nPHASE 2b complete: all regions have message + supervision, disjoint (ADR-0023).")
     return 0
 
 

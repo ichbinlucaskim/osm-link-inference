@@ -70,7 +70,8 @@ def test_split_has_no_ml_dependency(import_is_torch_free) -> None:  # type: igno
 
 @pytest.mark.parametrize("city", CITIES)
 def test_message_supervision_disjoint(city: str) -> None:
-    """ADR-0010/0020 invariant: message ∩ supervision = ∅ at edge-id AND node-pair level."""
+    """ADR-0010/0020/0023: message ∩ supervision = ∅ (edge-id AND node-pair) across ALL
+    splits, and every region (incl. val/test) gets both message + supervision edges."""
     split = _load_2a_split(city)
     graph = _graph(city)
     config = load_split_config()
@@ -85,8 +86,8 @@ def test_message_supervision_disjoint(city: str) -> None:
     assert supervision
     assert message.isdisjoint(supervision), f"{city}: message ∩ supervision (edge id) != ∅"
 
-    # Node-pair firewall (ADR-0020): no message node-pair coincides with a supervision
-    # node-pair — the strengthened invariant parallel edges could otherwise violate.
+    # All-splits node-pair firewall (ADR-0020/0023): NO supervision node-pair is in ANY
+    # message set — the strengthened invariant parallel edges could otherwise violate.
     emap = {e["id"]: e for e in graph["edges"]}
     msg_pairs = {_npair(emap, eid) for eid in out["message_edges"]}
     sup_pairs = {_npair(emap, eid) for eid in out["supervision_edges"]}
@@ -95,17 +96,25 @@ def test_message_supervision_disjoint(city: str) -> None:
     # [2c] not done yet.
     assert out["negatives"] == []
 
-    # Composition: message ⊆ train region; val+test ⊆ supervision.
+    # Composition (ADR-0023): message ⊆ all regions; EVERY region — including val/test —
+    # now has both observed message edges and held-out supervision (the pre-0023 bug was
+    # val/test being 100% supervision / 0% message).
     s = out["splits"]
-    assert message.issubset(set(s["train"]))
-    assert set(s["val"]).issubset(supervision)
-    assert set(s["test"]).issubset(supervision)
+    all_region_edges = set(s["train"]) | set(s["val"]) | set(s["test"])
+    assert message.issubset(all_region_edges)
+    assert supervision.issubset(all_region_edges)
+    for role in ("train", "val", "test"):
+        region = set(s[role])
+        assert region & message, f"{city}: {role} region has no message edge (ADR-0023 fix)"
+        assert region & supervision, f"{city}: {role} region has no supervision edge"
 
 
 @pytest.mark.parametrize("city", CITIES)
 def test_spatial_firewall_preserved(city: str) -> None:
-    """2b preserves 2a's firewall: no cross-role supervision edge within buffer of a
-    message edge (val/test targets stay >= buffer from the train message graph)."""
+    """2b preserves 2a's CROSS-REGION spatial firewall (ADR-0009): train-region message
+    edges stay >= buffer from every val/test edge. (ADR-0023 gives val/test their OWN
+    message edges, intentionally co-located with their supervision — the separation is
+    between regions, not within one, so we check the train↔val/test boundary.)"""
     graph = _graph(city)
     split = _load_2a_split(city)
     config = load_split_config()
@@ -126,13 +135,15 @@ def test_spatial_firewall_preserved(city: str) -> None:
             ids.add(idx[e["v"]])
         return np.array(sorted(ids))
 
-    # Cross-role supervision = val + test (train-supervision is same-role as message
-    # and is intentionally co-located for transductive training).
-    cross_role_supervision = out["splits"]["val"] + out["splits"]["test"]
-    msg_pts = coords[endpoints(out["message_edges"])]
-    sup_pts = coords[endpoints(cross_role_supervision)]
-    violations = count_cross_role_within_buffer(msg_pts, sup_pts, config["buffer_distance_m"])
-    assert violations == 0, f"{city}: {violations} message/supervision endpoints within buffer"
+    # Train-region message edges vs ALL val/test-region edges — a strictly cross-region
+    # comparison, which the [2a] buffer must keep >= buffer apart.
+    train_region = set(out["splits"]["train"])
+    train_message = [eid for eid in out["message_edges"] if eid in train_region]
+    val_test_edges = out["splits"]["val"] + out["splits"]["test"]
+    msg_pts = coords[endpoints(train_message)]
+    vt_pts = coords[endpoints(val_test_edges)]
+    violations = count_cross_role_within_buffer(msg_pts, vt_pts, config["buffer_distance_m"])
+    assert violations == 0, f"{city}: {violations} train-message/val-test endpoints within buffer"
 
 
 def _synthetic_parallel() -> tuple[dict[str, Any], dict[str, Any]]:

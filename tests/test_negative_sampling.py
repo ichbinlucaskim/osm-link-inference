@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from osm_link_inference.contracts import validate
+from osm_link_inference.eval.metrics import auc
 from osm_link_inference.split.negative_sampling import sample_negatives
 from osm_link_inference.split.spatial_split import project_coords
 
@@ -80,8 +81,14 @@ def test_negatives_validity(
         assert pair not in seen, "duplicate negative"
         seen.add(pair)
 
+    ratio = split_config["neg_ratio"]
     realized = len(neg) / len(out["supervision_edges"])
-    assert abs(realized - split_config["neg_ratio"]) < 0.05, realized
+    if split_config.get("neg_mode", "random") == "distance_matched":
+        # Matched mode may under-fill the shortest (edge-dense) distance bins where
+        # few non-edges exist — realized sits at/below ratio, not above (ADR-0021).
+        assert 0.8 * ratio <= realized <= ratio + 0.05, realized
+    else:
+        assert abs(realized - ratio) < 0.05, realized
 
 
 @pytest.mark.parametrize("city", CITIES)
@@ -135,6 +142,39 @@ def test_negatives_reproducible(
         split_input("Calgary"), real_graph("Calgary"), split_config, do_validate=False
     )
     assert fresh["negatives"] == sampled_split("Calgary")["negatives"]
+
+
+@pytest.mark.parametrize("city", CITIES)
+def test_distance_matched_removes_distance_signal(
+    city: str, real_graph: GraphFactory, sampled_split: GraphFactory,
+    split_config: dict[str, Any],
+) -> None:
+    """ADR-0021 at scale: matched negatives overlap positives in endpoint distance, so
+
+    distance-alone AUC collapses from ~0.80 (random negatives) toward 0.5.
+    """
+    if split_config.get("neg_mode", "random") != "distance_matched":
+        pytest.skip("only meaningful in distance_matched mode")
+    graph = real_graph(city)
+    out = sampled_split(city)
+    nodes = graph["nodes"]
+    idx = {n["id"]: i for i, n in enumerate(nodes)}
+    lons = np.array([n["lon"] for n in nodes], dtype=float)
+    lats = np.array([n["lat"] for n in nodes], dtype=float)
+    ba = out["block_assignment"]
+    coords = project_coords(lons, float(ba["lat0"]), float(ba["lon0"]), lats)
+    emap = {e["id"]: e for e in graph["edges"]}
+
+    def dist(u: Any, v: Any) -> float:
+        return float(np.hypot(*(coords[idx[u]] - coords[idx[v]])))
+
+    pos = np.array([dist(emap[e]["u"], emap[e]["v"]) for e in out["supervision_edges"]])
+    neg = np.array([dist(n["u"], n["v"]) for n in out["negatives"]])
+    # medians overlap (were ~17 m vs ~288 m under random negatives).
+    assert abs(np.median(neg) - np.median(pos)) < 25.0, (np.median(pos), np.median(neg))
+    labels = np.concatenate([np.ones(len(pos)), np.zeros(len(neg))])
+    scores = -np.concatenate([pos, neg])
+    assert auc(scores, labels) < 0.65, "distance still separates — matching failed"
 
 
 def test_output_validates_against_schema(sampled_split: GraphFactory) -> None:

@@ -24,7 +24,7 @@ train_frac: 0.70
 val_frac: 0.15
 test_frac: 0.15
 
-# --- [2b] message/supervision split (ADR-0010) ---
+# --- [2b] message/supervision split (ADR-0010, extended by ADR-0023) ---
 # Fraction of train-region edges held out as training-time supervision targets;
 # the rest are message edges. This is PyG's disjoint_train_ratio mechanism, which
 # PyG defaults to 0.0 (OFF — message edges double as labels). ADR-0010 mandates
@@ -32,12 +32,36 @@ test_frac: 0.15
 # graph (70% of train) while giving ample positive targets (30%). Tunable.
 disjoint_train_ratio: 0.3
 
-# --- [2c] negative sampling (ADR-0011) ---
+# ADR-0023: val AND test regions ALSO get a message/supervision partition, so the
+# encoder has a real neighbourhood there at inference (the pre-0023 split left val/test
+# with 0 message edges -> degenerate topology on the exact split we evaluate). Fraction
+# of each val/test region's edges held out as targets; the rest are OBSERVED message
+# edges. 0.3 mirrors disjoint_train_ratio: dense observed graph (70%) + ample held-out
+# targets (30%, ~10k+/region). NO target node-pair enters any message set (ADR-0020).
+val_test_supervision_ratio: 0.3
+
+# --- [2c] negative sampling (ADR-0011, amended by ADR-0021) ---
 # Negatives are sampled per split region (confined within role; never across the
 # buffer/roles — ADR-0009/0011), using the shared `seed` above for reproducibility.
+#
+# neg_mode selects the strategy (ADR-0021):
+#   distance_matched : negatives match the positive endpoint-distance histogram, so
+#                      distance stops being free signal (the diagnosis showed model
+#                      val_AUC == distance-alone AUC under random negatives). PRIMARY.
+#   random           : the ADR-0011 confined easy+hard sampler (kept for comparison).
+neg_mode: distance_matched          # distance_matched (ADR-0021) | random (ADR-0011)
 neg_ratio: 1.0                      # PyG default 1:1 positive:negative (ADR-0011)
+
+# distance_matched: histogram bin width (projected metres) for matching the negative
+# endpoint-distance distribution to the positives'. Chosen ~ the positive median
+# (~15 m) so the bulk of the positive distribution (median 16.7 m, 99th pct ~230 m)
+# is resolved into several bins; heavy-tailed far bins hold few positives (ADR-0021).
+distance_match_bin_m: 10
+
+# random-mode knobs (ADR-0011; ignored when neg_mode=distance_matched):
 hard_negative_share: 0.5            # fraction of negatives that are spatially-hard
 # "Spatially proximate" for a hard negative = endpoints within this many metres
 # (projected) yet unconnected — a genuine near-miss that forces the model past
-# "far apart => no edge" (ADR-0011). 500 m ~ a few city blocks; tunable.
+# "far apart => no edge" (ADR-0011). 500 m ~ a few city blocks; tunable. In
+# distance_matched mode this radius only labels the audit `hard` flag (ADR-0021).
 hard_negative_radius_m: 500

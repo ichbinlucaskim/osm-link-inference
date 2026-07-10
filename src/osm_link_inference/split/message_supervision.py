@@ -1,21 +1,27 @@
-"""PHASE 2b — message/supervision edge split (ADR-0010 + ADR-0020), torch-free.
+"""PHASE 2b — message/supervision edge split (ADR-0010/0020/0023), torch-free.
 
-Composes with the [2a] spatial holdout (ADR-0009):
+Composes with the [2a] spatial holdout (ADR-0009). **Every** region (train, val, test)
+is partitioned into observed **message** edges and held-out **supervision** targets, so
+the encoder has a real neighbourhood in val/test at inference (ADR-0023 — before 0023
+val/test had 0 message edges, so all topology was degenerate on the exact split we
+evaluate):
 
-- supervision_edges = val-region edges + test-region edges (the held-out
-  evaluation targets, never in message passing) + a `disjoint_train_ratio`
-  subset of train-region edges (training-time targets).
-- message_edges = the remaining train-region edges (the graph the encoder sees).
-- buffer-quarantined edges (dropped in [2a]) belong to neither.
+- message_edges     = train_message + val_message + test_message (the graph the encoder
+  message-passes over; regions are disconnected components — buffer edges dropped in
+  [2a] — so a candidate only ever aggregates its own region's observed edges).
+- supervision_edges = train_supervision + val_supervision + test_supervision (the
+  held-out prediction targets, never in ANY message set).
+- train holds out `disjoint_train_ratio`; val/test hold out `val_test_supervision_ratio`.
 
-The hard invariant is message ∩ supervision = ∅ at the **node-pair** level
-(ADR-0020), not just edge-id: link prediction predicts node pairs, and road networks
-have **parallel edges** (same intersection pair, different edge ids). If one parallel
-edge were a message edge and its twin a supervision positive, the encoder would
-already see that pair connected — leakage. So the train-region hold-out is done at
-node-pair granularity: train edges are grouped by their undirected node-pair `(u, v)
-≡ (v, u)` and whole groups go to message or supervision, so parallel edges never
-straddle. Pure set partitioning over edge ids + node pairs — no torch.
+The hard invariant is message ∩ supervision = ∅ at the **node-pair** level across ALL
+splits (ADR-0020/0023), not just edge-id: link prediction predicts node pairs, and road
+networks have **parallel edges** (same intersection pair, different edge ids). If one
+parallel edge were a message edge and its twin a supervision target, the encoder would
+already see that pair connected — leakage. So each region's hold-out is done at node-pair
+granularity: edges are grouped by their undirected node-pair `(u, v) ≡ (v, u)` and whole
+groups go to message or supervision, so parallel edges never straddle. A target is
+reachable only via a DETOUR (the stretch signal), never its own direct edge. Pure set
+partitioning over edge ids + node pairs — no torch.
 
 ADR-0006 note: for link prediction the target is edge *existence*, which is
 inherently observed (a real edge exists), so all supervision edges are eligible.
@@ -36,40 +42,20 @@ SplitPayload = dict[str, Any]
 NodePair = tuple[Any, Any]
 
 
-def message_supervision_split(
-    split_payload: SplitPayload, graph_payload: dict[str, Any], config: dict[str, Any]
-) -> SplitPayload:
-    """Populate message_edges / supervision_edges on a [2a] split payload.
+def _partition_region(
+    edges: list[Any], ratio: float, npair: Any, rng: np.random.RandomState
+) -> tuple[list[Any], list[Any]]:
+    """Split one region's edges into (message, supervision) by node-pair groups.
 
-    `graph_payload` supplies the edge -> node-pair mapping needed for node-pair-level
-    disjointness (ADR-0020).
+    Holds out whole undirected-node-pair groups until ~`ratio` of the region's EDGES are
+    supervision, so parallel edges never straddle (ADR-0020). Deterministic given `rng`.
     """
-    train = list(split_payload["splits"]["train"])
-    val = list(split_payload["splits"]["val"])
-    test = list(split_payload["splits"]["test"])
-
-    ratio = float(config["disjoint_train_ratio"])
-    if not 0.0 <= ratio < 1.0:
-        raise ValueError(f"disjoint_train_ratio must be in [0, 1); got {ratio}")
-    seed = int(config["seed"])
-
-    emap = {e["id"]: e for e in graph_payload["edges"]}
-
-    def npair(eid: Any) -> NodePair:
-        e = emap[eid]
-        u, v = e["u"], e["v"]
-        return (u, v) if u < v else (v, u)
-
-    # Group train edges by undirected node-pair (first-seen order = deterministic), so
-    # parallel edges never straddle message vs held-out supervision (ADR-0020).
     groups: dict[NodePair, list[Any]] = {}
-    for eid in train:
+    for eid in edges:
         groups.setdefault(npair(eid), []).append(eid)
     group_keys = list(groups)
 
-    # Hold out whole node-pair groups until ~disjoint_train_ratio of train EDGES.
-    rng = np.random.RandomState(seed)
-    target = int(round(len(train) * ratio))
+    target = int(round(len(edges) * ratio))
     held_pairs: set[NodePair] = set()
     n_held = 0
     for gi in rng.permutation(len(group_keys)):
@@ -79,17 +65,55 @@ def message_supervision_split(
         held_pairs.add(key)
         n_held += len(groups[key])
 
-    message_edges = [eid for eid in train if npair(eid) not in held_pairs]
-    train_supervision = [eid for eid in train if npair(eid) in held_pairs]
-    supervision_edges = val + test + train_supervision
+    message = [eid for eid in edges if npair(eid) not in held_pairs]
+    supervision = [eid for eid in edges if npair(eid) in held_pairs]
+    return message, supervision
 
-    # Edge-id invariant (ADR-0010) AND node-pair invariant (ADR-0020).
+
+def message_supervision_split(
+    split_payload: SplitPayload, graph_payload: dict[str, Any], config: dict[str, Any]
+) -> SplitPayload:
+    """Populate message_edges / supervision_edges on a [2a] split payload (ADR-0023).
+
+    `graph_payload` supplies the edge -> node-pair mapping needed for node-pair-level
+    disjointness (ADR-0020). Every region gets a message/supervision partition.
+    """
+    train = list(split_payload["splits"]["train"])
+    val = list(split_payload["splits"]["val"])
+    test = list(split_payload["splits"]["test"])
+
+    for name in ("disjoint_train_ratio", "val_test_supervision_ratio"):
+        if not 0.0 < float(config[name]) < 1.0:
+            raise ValueError(f"{name} must be in (0, 1); got {config[name]}")
+    train_ratio = float(config["disjoint_train_ratio"])
+    vt_ratio = float(config["val_test_supervision_ratio"])
+
+    emap = {e["id"]: e for e in graph_payload["edges"]}
+
+    def npair(eid: Any) -> NodePair:
+        e = emap[eid]
+        u, v = e["u"], e["v"]
+        return (u, v) if u < v else (v, u)
+
+    # One shared seeded RNG, consumed train -> val -> test (train draw is unchanged from
+    # the pre-0023 code path, so train's message/supervision split is byte-identical).
+    rng = np.random.RandomState(int(config["seed"]))
+    train_message, train_supervision = _partition_region(train, train_ratio, npair, rng)
+    val_message, val_supervision = _partition_region(val, vt_ratio, npair, rng)
+    test_message, test_supervision = _partition_region(test, vt_ratio, npair, rng)
+
+    message_edges = train_message + val_message + test_message
+    supervision_edges = train_supervision + val_supervision + test_supervision
+
+    # All-splits firewall: edge-id (ADR-0010) AND node-pair (ADR-0020/0023) disjoint.
     if not set(message_edges).isdisjoint(supervision_edges):
         raise ValueError("ADR-0010 invariant violated: message ∩ supervision (edge id) != ∅")
     msg_pairs = {npair(eid) for eid in message_edges}
     sup_pairs = {npair(eid) for eid in supervision_edges}
     if not msg_pairs.isdisjoint(sup_pairs):
-        raise ValueError("ADR-0020 invariant violated: message ∩ supervision (node pair) != ∅")
+        raise ValueError(
+            "ADR-0020/0023 invariant violated: a supervision node-pair is in a message set"
+        )
 
     out: SplitPayload = dict(split_payload)
     out["message_edges"] = message_edges
