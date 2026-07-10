@@ -12,6 +12,24 @@ centrality: betweenness_approx     # betweenness_approx (the only implemented op
 betweenness_k: 100                 # number of pivot samples; higher = more accurate, slower
 seed: 42                           # pivot-sampling seed (deterministic betweenness)
 
+# --- Pair (candidate-link) structural features (ADR-0022) ---
+# The missing-road signal is local STRETCH (on-graph distance / straight-line), not raw
+# Euclidean distance — Stage 0 (ADR-0021) showed raw distance is weak (~0.55 AUC) and
+# CN/AA are dead (96.8% zero common neighbors). All computed on the MESSAGE GRAPH only
+# (ADR-0016/0020 firewall: a candidate's own edge is never in the message graph).
+stretch_cutoff_m: 750              # bounded-Dijkstra radius (weighted metres) for the
+                                   # on-graph shortest path; no path within => capped at
+                                   # this value (a "missing bridge" signal). Bounds cost
+                                   # to a local ball (missing links are short-range) —
+                                   # never an O(N^2) all-pairs search. Tune vs runtime.
+min_euclidean_m: 1.0               # floor for the stretch denominator (avoid /0 on
+                                   # near-coincident endpoints); 1 m << segment scale.
+katz_beta: 0.1                     # truncated-Katz attenuation. Truncated at katz_max_len
+                                   # so convergence (beta*lambda_max<1) is not required;
+                                   # 0.1 is the standard small default. Standardized later.
+katz_max_len: 3                    # truncate Katz at length-3 walks: the first term that
+                                   # survives CN=0 (length-2 = common neighbors ~ 0 here).
+
 # --- Attribute features (ADR-0015 axis 2) ---
 # highway one-hot over the 12 drivable classes. Low cardinality => one-hot is the
 # right encoding (Google ML: embeddings are for high-cardinality). MUST match the

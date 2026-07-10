@@ -9,9 +9,10 @@ truth; the `.npz` is derived and gitignored.
 Leakage firewalls (ADR-0016 — the PHASE-3 correctness properties):
 
 - **Structural features are computed on the MESSAGE GRAPH ONLY.** degree, betweenness
-  (approximate, k-pivot — ADR-0015) and the pairwise common-neighbors / Adamic-Adar
-  are all derived from the message-edge subgraph, never from supervision/test edges.
-  A structural feature computed over target edges would encode the answer.
+  (approximate, k-pivot — ADR-0015) and the pairwise features (on-graph distance,
+  stretch, truncated Katz — ADR-0022) are all derived from the message-edge subgraph,
+  never from supervision/test edges. A structural feature computed over target edges
+  would encode the answer; `add_candidate` asserts each candidate edge is absent from mg.
 - **Transforms are fit on TRAIN rows only** and applied to val/test; the fitted
   mean/std are persisted in the `.npz`.
 - **Provenance filter (ADR-0006):** an OSM attribute is used as a feature only where
@@ -25,13 +26,13 @@ Three matrices (ADR-0015 axes / the encoder-decoder split of link prediction):
 - ``node_features``  [n_nodes x 2]           : degree, betweenness (message graph).
 - ``edge_features``  [n_message_edges x 19]   : highway one-hot(12) + length_m +
   (lanes|maxspeed|oneway) value+observed flag — the encoder's message-edge attributes.
-- ``pair_features``  [n_candidates x 3]       : common_neighbors, adamic_adar,
-  endpoint_distance_m for supervision positives + sampled negatives (decoder inputs).
+- ``pair_features``  [n_candidates x 4]       : endpoint_distance_m, on_graph_distance_m,
+  stretch (= on_graph/straight-line), katz_trunc — for supervision positives + sampled
+  negatives (decoder inputs). Local stretch is the missing-road signal (ADR-0022).
 """
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -48,7 +49,9 @@ EXCLUDED = ["raw_lon", "raw_lat"]  # ADR-0004: absolute coordinates never a feat
 _ROLES = ("train", "val", "test")
 
 NODE_FEATURE_NAMES = ["degree", "betweenness"]
-PAIR_FEATURE_NAMES = ["common_neighbors", "adamic_adar", "endpoint_distance_m"]
+# ADR-0022: local stretch (on-graph/straight-line) + truncated Katz replace the dead
+# CN/AA as the primary pair signal; raw Euclidean distance is kept but demoted.
+PAIR_FEATURE_NAMES = ["endpoint_distance_m", "on_graph_distance_m", "stretch", "katz_trunc"]
 
 
 @dataclass
@@ -92,6 +95,49 @@ def _standardize(mat: Arr, cols: list[int], train_mask: Arr) -> tuple[Arr, Arr, 
     return out, means, stds
 
 
+def _on_graph_distances(
+    mg: nx.Graph, src_to_rows: dict[Any, list[tuple[int, Any]]], cutoff: float
+) -> dict[int, float]:
+    """Bounded on-graph shortest-path distance per candidate row (ADR-0022).
+
+    ONE bounded Dijkstra per unique source (reused across all that source's candidates),
+    capped at `cutoff` weighted metres so each search only touches a local ball — never
+    an O(N^2) all-pairs search. A target not reached within the cutoff (beyond the radius,
+    or the held-out edge was a bridge whose removal disconnects the pair) is capped at
+    `cutoff` — itself a strong "missing bridge" signal.
+    """
+    out: dict[int, float] = {}
+    for src, items in src_to_rows.items():
+        dist = nx.single_source_dijkstra_path_length(mg, src, cutoff=cutoff, weight="length_m")
+        for row, tgt in items:
+            out[row] = float(dist.get(tgt, cutoff))
+    return out
+
+
+def _cn_l3(adj: Any, u: Any, v: Any) -> tuple[int, int]:
+    """Common neighbours (length-2 walks) and (A^3)_uv (length-3 walks) on mg (ADR-0022).
+
+    For a non-adjacent pair, L3 = sum_{a in N(u)} |N(a) ∩ N(v)| is exactly the number of
+    length-3 paths u-a-b-v — the first Katz term that survives CN=0 on a planar graph.
+    """
+    if u not in adj or v not in adj:
+        return 0, 0
+    nv = adj[v].keys()
+    cn = len(adj[u].keys() & nv)
+    l3 = sum(len(adj[a].keys() & nv) for a in adj[u])
+    return cn, l3
+
+
+def _katz_trunc(cn: int, l3: int, beta: float, max_len: int) -> float:
+    """Truncated Katz: beta^2*CN + beta^3*L3 — the CN=0-surviving path heuristic (ADR-0022)."""
+    val = 0.0
+    if max_len >= 2:
+        val += beta**2 * cn
+    if max_len >= 3:
+        val += beta**3 * l3
+    return val
+
+
 def _role_of_node(emap: dict[Any, dict[str, Any]], splits: dict[str, list[Any]]) -> dict[Any, str]:
     """Map each split node to its role via the edges it is an endpoint of."""
     role_of: dict[Any, str] = {}
@@ -128,7 +174,12 @@ def extract_features(
     # ---- Structural features on the MESSAGE GRAPH ONLY (ADR-0016 firewall) ----
     mg = nx.Graph()
     mg.add_nodes_from(node_ids)
-    mg.add_edges_from((emap[eid]["u"], emap[eid]["v"]) for eid in message_edge_ids)
+    # Weighted (length_m) message edges: the on-graph shortest path for stretch (ADR-0022)
+    # is a weighted Dijkstra; the adjacency also drives CN / length-3 Katz (unweighted).
+    mg.add_edges_from(
+        (emap[eid]["u"], emap[eid]["v"], {"length_m": float(emap[eid]["length_m"])})
+        for eid in message_edge_ids
+    )
 
     deg = dict(mg.degree())
     k = min(int(config["betweenness_k"]), n_nodes)
@@ -163,16 +214,12 @@ def extract_features(
             edge_raw[r, col + 1] = 1.0 if observed else 0.0
             col += 2
 
-    # ---- Candidate-pair structural features (message graph) ----
+    # ---- Candidate-pair structural features (message graph only, ADR-0022) ----
     adj = mg.adj
-
-    def cn_aa(u: Any, v: Any) -> tuple[int, float]:
-        if u not in adj or v not in adj:
-            return 0, 0.0
-        common = adj[u].keys() & adj[v].keys()
-        # A common neighbour always has degree >= 2, so log|N(w)| > 0 (ADR-0015).
-        aa = sum(1.0 / math.log(len(adj[w])) for w in common if len(adj[w]) > 1)
-        return len(common), aa
+    beta = float(config.get("katz_beta", 0.1))
+    katz_max_len = int(config.get("katz_max_len", 3))
+    cutoff = float(config.get("stretch_cutoff_m", 750.0))
+    min_euc = float(config.get("min_euclidean_m", 1.0))
 
     role_of = _role_of_node(emap, splits)
     val_set, test_set = set(splits["val"]), set(splits["test"])
@@ -180,25 +227,35 @@ def extract_features(
     pairs: list[tuple[int, int]] = []
     labels: list[int] = []
     roles: list[str] = []
-    pair_raw_rows: list[tuple[float, float, float]] = []
+    euclid: list[float] = []
+    katz: list[float] = []
+    src_to_rows: dict[Any, list[tuple[int, Any]]] = {}
+
+    def add_candidate(u: Any, v: Any, label: int, role: str) -> None:
+        if mg.has_edge(u, v):  # firewall (ADR-0016/0020): candidate edge must be absent
+            raise ValueError(f"leakage: candidate ({u},{v}) is a message edge — stretch invalid")
+        cn, l3 = _cn_l3(adj, u, v)
+        row = len(pairs)
+        pairs.append((index_of[u], index_of[v]))
+        labels.append(label)
+        roles.append(role)
+        euclid.append(float(np.hypot(*(coords[index_of[u]] - coords[index_of[v]]))))
+        katz.append(_katz_trunc(cn, l3, beta, katz_max_len))
+        src_to_rows.setdefault(u, []).append((row, v))
+
     for eid in split_payload["supervision_edges"]:
         e = emap[eid]
-        u, v = e["u"], e["v"]
         role = "val" if eid in val_set else "test" if eid in test_set else "train"
-        cn, aa = cn_aa(u, v)
-        dist = float(np.hypot(*(coords[index_of[u]] - coords[index_of[v]])))
-        pairs.append((index_of[u], index_of[v]))
-        labels.append(1)
-        roles.append(role)
-        pair_raw_rows.append((float(cn), aa, dist))
+        add_candidate(e["u"], e["v"], 1, role)
     for neg in split_payload["negatives"]:
-        u, v = neg["u"], neg["v"]
-        cn, aa = cn_aa(u, v)
-        dist = float(np.hypot(*(coords[index_of[u]] - coords[index_of[v]])))
-        pairs.append((index_of[u], index_of[v]))
-        labels.append(0)
-        roles.append(role_of.get(u, "train"))
-        pair_raw_rows.append((float(cn), aa, dist))
+        add_candidate(neg["u"], neg["v"], 0, role_of.get(neg["u"], "train"))
+
+    # One bounded Dijkstra per unique source (reused across its candidates), ADR-0022.
+    on_graph = _on_graph_distances(mg, src_to_rows, cutoff)
+    pair_raw_rows = [
+        (euclid[r], on_graph[r], on_graph[r] / max(euclid[r], min_euc), katz[r])
+        for r in range(len(pairs))
+    ]
 
     pair_raw = np.array(pair_raw_rows, dtype=np.float64).reshape(-1, len(PAIR_FEATURE_NAMES))
     pair_index = np.array(pairs, dtype=np.int64).reshape(-1, 2)
@@ -221,12 +278,13 @@ def extract_features(
     # Standardize continuous edge cols only: length_m, lanes value, maxspeed value.
     cont_edge = [n_hw, n_hw + 1, n_hw + 3]
     edge_feat, edge_mean, edge_std = _standardize(edge_raw, cont_edge, edge_train_mask)
-    pair_feat, pair_mean, pair_std = _standardize(pair_raw, [0, 1, 2], pair_train_mask)
+    pair_cols = list(range(len(PAIR_FEATURE_NAMES)))
+    pair_feat, pair_mean, pair_std = _standardize(pair_raw, pair_cols, pair_train_mask)
 
     scaler = {
         "node_cols": np.array([0, 1]), "node_mean": node_mean, "node_std": node_std,
         "edge_cols": np.array(cont_edge), "edge_mean": edge_mean, "edge_std": edge_std,
-        "pair_cols": np.array([0, 1, 2]), "pair_mean": pair_mean, "pair_std": pair_std,
+        "pair_cols": np.array(pair_cols), "pair_mean": pair_mean, "pair_std": pair_std,
     }
 
     region = str(graph_payload.get("region", ""))
