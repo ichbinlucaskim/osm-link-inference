@@ -19,8 +19,9 @@ Activate the venv first (`.venv/bin` on PATH) — the Makefile calls bare `pytho
 - Pipeline scripts, in order: `scripts/build_graph.py` (1b) → `scripts/run_gate.py` (1c) →
   `scripts/run_split.py` (2a) → `scripts/run_message_split.py` (2b) →
   `scripts/run_negative_sampling.py` (2c). `scripts/inspect_data.py` = data inventory.
-- **Test suite is slow (~9.5 min)** — JSON-Schema validation of 200k+-element payloads dominates.
-  `fastjsonschema` is the known optimization lever, parked (not adopted).
+  (PHASE 1-2 subset; `make reproduce` runs the full chain through features/train/eval.)
+- **Test suite runs ~2-3 min** — JSON-Schema validation of 200k+-element payloads dominates;
+  `fastjsonschema` is adopted (ADR-0014, ~21.7x over pure-Python `jsonschema`).
 
 ## Critical workflow rules
 
@@ -56,13 +57,13 @@ Activate the venv first (`.venv/bin` on PATH) — the Makefile calls bare `pytho
 - `src/osm_link_inference/{data,split,features,model,training,topology,eval,serve}` map 1:1 to
   pipeline PHASEs; `contracts/` is the shared validator.
 - `schemas/*.schema.json` = JSON Schema contracts (graph, quality_report, split).
-- `docs/decisions/` = ADRs (currently **0001–0012**). `conf/*.yaml` = configs — **no magic numbers
-  in code**.
+- `docs/decisions/` = ADRs (currently **0001–0026**, 0017 unused — 25 files). `conf/*.yaml` =
+  configs — **no magic numbers in code**.
 - Raw data in gitignored `/data/`; outputs in gitignored `artifacts/`.
 - Detail lives in `README.md` and `docs/decisions/`.
 
 ## Conventions
 
 - **Code = MIT; OSM data = ODbL** (attribution required) — keep them separate (ADR-0002).
-- **torch≥2.6** upgrade (ADR-0007) is a parked prerequisite for just-before-PHASE-4
-  (CVE-2025-32434 / `weights_only` default).
+- **torch==2.6.0** is pinned (ADR-0007 "Resolution", CVE-2025-32434 / `weights_only` default);
+  the pre-PHASE-4 upgrade is **done**.

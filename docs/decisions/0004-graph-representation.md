@@ -37,3 +37,15 @@ Relational Fusion Network approach fuses both); it is not built now.
   detail and complicates attribute inference.
 - **Dual + primal fusion from the start** — matches SOTA, but too large a first
   step for an unbuilt PHASE 1.
+
+## Amendment — anchor for the no-raw-coord / inductive-transfer convention (2026-07-10)
+
+Later ADRs (0015, 0016, 0018, 0023) cite **this** ADR as the origin of two
+downstream consequences of the primal + structural choice: (a) **raw absolute
+coordinates are not used as features** — the primal structural representation is
+adopted precisely so the model does not memorize absolute position, which would
+destroy transfer to an unseen city; and (b) the **inductive / unseen-city
+(Calgary→Edmonton) goal** that this representation serves. This amendment records
+that ADR-0004 is the *anchor* those citations point to; the *enforcement* lives in
+the citing ADRs — feature exclusion of raw coords in **ADR-0016**, the spatial
+holdout in **ADR-0009**, and the inductive architecture in **ADR-0018**.

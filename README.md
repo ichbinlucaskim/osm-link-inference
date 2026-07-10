@@ -10,6 +10,23 @@ OSM is volunteer-edited, so map quality is uneven across regions: roads go unmap
 
 A graph neural network proposes candidate links and attributes from the structure and semantics of the surrounding road graph. Deterministic rules then validate that each proposal is topologically sound (turn restrictions, connectivity, no broken components), and humans give final approval before anything reaches the map. ML is one stage of the system, not the whole system — it ranks possibilities; rules and people decide.
 
+## Results — the honest 3-tier finding
+
+Measured on each city's leakage-safe spatial **test** split (Calgary + Edmonton, two independent intra-city experiments), from one clean run with fair (midrank) ranking metrics:
+
+| tier | method | Calgary AUC | Edmonton AUC | Calgary Hits@20 | Edmonton Hits@20 |
+|---|---|---|---|---|---|
+| baseline | raw endpoint distance | 0.53 | 0.54 | 0.03 | 0.08 |
+| baseline | **stretch** (network ÷ straight-line distance) | 0.69 | 0.71 | 0.05 | 0.10 |
+| classic | **GraphSAGE + HadamardMLP** | **0.85** | **0.87** | **0.07** | **0.12** |
+| proposed | SEAL / DRNL | 0.85 | 0.86 | 0.008 | 0.002 |
+
+**The finding:** road missing-links are *long on-graph detours* — a hole is a pair that is close in straight-line but far along the existing graph (test-positive on-graph distance median = 750 m; 96–98 % beyond the local search radius). Local-structure methods fail on this three times over: common-neighbour heuristics are dead (near-planar road graphs have no triangles), raw Euclidean distance is weak (geometry alone doesn't see the detour), and SEAL/DRNL's small enclosing subgraphs can't reach the detour (its node labels collapse and scores tie — only 11–16 % unique vs GraphSAGE's 100 %, which is why it loses on ranking). What works is the **detour captured as a scalar feature (`stretch`)**, with a node-based GNN learning a further +0.16 AUC on top. A domain-informed simple feature plus a classic node GNN **beats the complex link-level SOTA**, because the SOTA's local-structure inductive bias is mismatched to long-detour road holes — a *"right tool for the problem"* result.
+
+**How the numbers got honest** (the value here is the governance, not just the model): an initial AUC ~0.80 was inflated by easy negatives → distance-matched negatives dropped it to an honest ~0.55 → which exposed that val/test regions had *no message graph* at all, so the encoder saw nothing → fixed with an inference-time message graph → the stretch feature then worked → SAGE beat it → SEAL didn't. Each step is an [ADR](docs/decisions/); each leakage firewall is test-proven. Full write-up: **[ADR-0026](docs/decisions/0026-three-tier-conclusion.md)**.
+
+Honest caveats: absolute ranking is low (road link prediction is genuinely hard under honest distance-matched negatives — the *gaps* are the trustworthy comparison, not the magnitudes); SAGE and SEAL tie on AUC (SEAL isn't broken, just not better here); we tested one proposed method at one scale (h=2).
+
 ## Pipeline
 
 ```
@@ -165,7 +182,7 @@ The system draws a hard line between what is learned and what is not.
 
 The primary task is **binary link prediction**: given a pair of nodes, should an edge exist between them? The model emits an edge-existence probability through a sigmoid and is trained with binary cross-entropy.
 
-Evaluation uses **AUC**, **PR-AUC (AP)**, and **Precision@k**. Accuracy is explicitly rejected: the set of possible node pairs is O(N²) while real edges are a tiny fraction of it, so a model that predicts "no edge" everywhere scores near-perfect accuracy and is useless. PR-AUC and Precision@k measure performance where it matters — on the rare positive class and on the top-ranked proposals a human would actually review.
+Evaluation uses **AUC**, **PR-AUC (AP)**, and the ranking metrics **Hits@K** and **MRR** (plus Precision@k). Accuracy is explicitly rejected: the set of possible node pairs is O(N²) while real edges are a tiny fraction of it, so a model that predicts "no edge" everywhere scores near-perfect accuracy and is useless. PR-AUC and the ranking metrics measure performance where it matters — on the rare positive class and on the top-ranked proposals a human would actually review. Every model is reported against a **distance-only and a stretch-only baseline** on the same split (the encoder-lift protocol, [ADR-0021](docs/decisions/0021-distance-matched-negatives-and-encoder-lift.md)); ranking metrics use midrank tie handling so a model with many tied scores cannot be flattered.
 
 ## What makes this production-grade
 
@@ -185,10 +202,42 @@ pip install -e ".[dev]"        # code + dev tooling (ruff, mypy, pytest)
 python scripts/download_data.py
 ```
 
-The ML stack (`torch`, `torch-geometric`) is in an optional `[ml]` extra and is
-not needed for the current data-inspection work. `download_data.py` refuses to
-run unless `snapshot_date` is pinned to a real date — "latest" and unset values
-are rejected, by design, for reproducibility.
+`download_data.py` refuses to run unless `snapshot_date` is pinned to a real date
+— "latest" and unset values are rejected, by design, for reproducibility.
+
+The ML stack (`torch`, `torch-geometric`, plus `pyg-lib` for neighbor sampling) is in
+the optional `[ml]` extra.
+
+## Reproduce
+
+The whole 3-tier result is one command on an activated venv with the `[ml]` extra:
+
+```bash
+pip install -e ".[ml]"
+pip install pyg-lib==0.5.0 -f https://data.pyg.org/whl/torch-2.6.0+cpu.html   # neighbor-sampling backend
+make reproduce                       # data → PHASE 1–3 (fast) → train (long) → the 3-tier table
+```
+
+**Determinism.** Seed `42` across `conf/{split,train,seal}.yaml`; data is a **dated,
+MD5-verified** Geofabrik extract pinned in `conf/data.yaml` ([ADR-0003](docs/decisions/)),
+never `-latest`. Same inputs → same splits, negatives, features, and (seeded) training.
+
+`make reproduce` runs, in order:
+
+| step | cost | produces |
+|---|---|---|
+| `download_data` | seconds (network) | pinned, MD5-checked `.osm.pbf` |
+| `build_graph` → `run_gate` | fast, torch-free | `graph_*.json`, `quality_report_*.json` (hard gate) |
+| `run_split` → `run_message_split` → `run_negative_sampling` | fast, torch-free | leakage-safe `split_*.json` (spatial holdout, per-region message/supervision, distance-matched negatives) |
+| `run_features` → `build_pyg_data` | ~20 s/city | `features_*.npz` (incl. `stretch`), `pyg_*.pt` |
+| `train.py` / `train_seal.py` `--city {calgary,edmonton}` | **LONG** | per-city `checkpoint_{city}.pt` / `checkpoint_seal_{city}.pt` + `predictions_*_{city}.json` |
+| `eval_encoder_lift.py --city …` | minutes | the **3-tier table** (raw_dist \| stretch \| SAGE \| SEAL) |
+
+The training steps are long and **stream per-epoch logs** (startup counts, `epoch E \| step
+S/… \| loss`, per-epoch `val_AUC/AP/MRR/Hits@K`, checkpoint/early-stop) — watch the log,
+don't poll; `Ctrl-C` is safe (the best checkpoint is already on disk). Final numbers print
+in the `eval_encoder_lift` step. To run one phase at a time, invoke the scripts above
+individually (PHASE 1–3 scripts do both cities; `train`/`train_seal`/`eval` take `--city`).
 
 ## Data & License
 
@@ -214,14 +263,14 @@ licensed separately. Read this section before redistributing anything.
 
 ## Status
 
-Repository skeleton and data governance (ODbL compliance, pinned-snapshot
-download path, gitignored raw data) are in place. The pipeline architecture
-above is defined; there are no benchmark numbers yet, and this README will not
-claim any until they exist. PHASE 1 (graph build from the pinned extract plus
-the data validation gate) is next.
+The leakage-safe pipeline is built and exercised end to end on two cities (Calgary, Edmonton): data layer + validation gate (PHASE 1), spatial holdout + node-pair message/supervision split + distance-matched negatives (PHASE 2), message-graph structural features including `stretch` (PHASE 3), and the model layer — GraphSAGE and SEAL/DRNL — with the leakage-safe encoder-lift evaluation (PHASE 4). The 3-tier result above is the headline. Note the implemented split is **intra-city** spatial holdout (k-means blocks within a city, [ADR-0009](docs/decisions/0009-spatial-holdout-split.md)), with val/test given an inference-time message graph ([ADR-0023](docs/decisions/0023-inference-time-message-graph-val-test.md)); the JSON contracts are the source of truth and every inter-module payload is schema-validated. 109 tests cover the leakage firewalls and metric correctness. Training now writes **per-city** checkpoints (`checkpoint_{city}.pt` / `checkpoint_seal_{city}.pt`), so the two cities never overwrite each other.
 
-### Roadmap
+## Future work
 
-- **First milestone (MVP):** a leakage-safe link-prediction model on a single region that beats a distance-heuristic baseline. This exercises the data layer, the spatial split, the leakage-safe message/supervision edge handling, and the evaluation protocol end to end.
-- **Next:** attribute inference (lane count, speed limit, road class) added as a second head on the shared encoder, reusing the same graph and split.
-- **Then:** the topology gate, unseen-city evaluation, and the drift-monitoring/retrain loop the architecture already accounts for.
+- **PHASE 13 — unseen-city transfer:** train on Calgary and test on the never-seen Edmonton (today's numbers are two independent intra-city experiments, which show the finding replicates but are not a transfer test).
+- **PHASE 12 — topology gate** (deterministic integrity check) and the **attribute head** (a second head on the shared encoder for lanes/speed/class).
+- **GPS-trajectory detour evidence** (the industry signal for road holes; `stretch` is its structural proxy) and a **larger-h SEAL ablation** / `stretch_cutoff_m` tuning.
+
+## Decision record
+
+Every non-trivial decision is recorded as an ADR in [`docs/decisions/`](docs/decisions/) — written before the code it governs. Highlights: spatial holdout (0009), message/supervision + node-pair firewall (0010/0020), distance-matched negatives + encoder-lift protocol (0021), stretch/path features (0022), the val/test inference-time message graph (0023), SEAL/DRNL + scalability (0024/0025), and the **3-tier conclusion (0026)**.
