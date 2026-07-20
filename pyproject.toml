@@ -76,6 +76,14 @@ select = [
     "SIM",  # flake8-simplify
     "RUF",  # ruff-specific
 ]
+# Portfolio-wide carve-out (matches mcp-router-eval; see that repo's ADR-0032 and
+# this repo's ADR-0027): α, ×, −, – in comments/docstrings are deliberate math
+# notation from the ADRs, not typos. This repo has none today; the ignore keeps
+# the two repos' ruff config identical and future-proofs GNN write-ups here.
+ignore = [
+    "RUF002",  # ambiguous unicode in docstrings
+    "RUF003",  # ambiguous unicode in comments
+]
 
 [tool.mypy]
 python_version = "3.11"
