@@ -1,0 +1,47 @@
+name: CI
+
+# osm-link-inference is a single-repo project (no external contract package to
+# check out, unlike the AEC repos). The gate is lint -> type-check -> tests, run
+# through the repo's own Makefile targets so CI and local `make` stay in lockstep.
+# mypy is strict (see [tool.mypy] in pyproject), so type errors fail the build.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # The ML stack is an optional extra (heavy, and not needed for the
+      # data-governance work). Install the CPU torch build, then the ml + dev
+      # extras, then pyg-lib from the PyG wheel index (not on PyPI; see ADR-0019).
+      # The single test that needs pyg-lib skips cleanly when it is absent, so a
+      # wheel-index hiccup degrades to 108 passed / 1 skipped rather than a fail.
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[ml,dev]"
+          pip install pyg-lib==0.5.0 -f https://data.pyg.org/whl/torch-2.6.0+cpu.html
+
+      - name: Lint (ruff)
+        run: make lint
+
+      - name: Type-check (mypy strict)
+        run: make typecheck
+
+      - name: Test (pytest)
+        run: make test
