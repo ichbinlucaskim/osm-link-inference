@@ -6,6 +6,34 @@
   strict, pytest via the Makefile), and aligns the ruff config with sibling repo
   `mcp-router-eval` (its ADR-0032).
 
+## Amendment (2026-07-20) — CI runs without built city-graph payloads
+
+Runner verification (PR #1) showed the workflow runs **74 of 109 tests**, not the full suite: the
+35 data-dependent integration tests self-skip with *"PHASE 1b city payloads not built"* because the
+workflow does not build them. This is deliberate, not a hole in the gate.
+
+- **Decision:** the CI gate runs without built city-graph payloads. 74 tests execute on the runner
+  alongside ruff and mypy strict; 35 integration tests self-skip.
+- **Rationale:** (1) the gate is already meaningful — ruff, mypy strict, and 74 tests run; the 35
+  that skip are integration tests requiring built payloads, not a hole in coverage. (2) A per-push
+  Geofabrik download would make CI slow and couple it to an external service. (3) A gate that goes
+  red for reasons unrelated to the code trains people to ignore red. The tests self-skip with a
+  clear message rather than hard-failing when payloads are absent — deliberate design, kept.
+- **Rejected alternative:** add a Geofabrik build step (`scripts/build_graph.py`) so all 109 run on
+  the runner. Rejected for CI runtime and external-dependency fragility — **not** for difficulty.
+- **Contrast with mcp (ADR-0032):** mcp's `fetch_data.py` is **load-bearing** — without it the suite
+  has nothing to run against and CI would be empty, so mcp fetches its dataset in CI. osm's data
+  build is **optional** — the gate is already meaningful without it. The same-looking tradeoff was
+  decided the other way because the two data dependencies differ in kind: necessary vs. optional.
+  Symmetry between the repos was not itself treated as a reason.
+- **Consequence:** the osm gate proves lint cleanliness, strict type-correctness, and that the
+  data-independent logic (features, splits, negative sampling, schema contracts, determinism locks)
+  passes on a clean machine. It does **not** exercise the end-to-end graph-building integration path
+  on the runner; that stays covered locally (`make test` → 109 passed) before release.
+
+This supersedes the "full 109-test suite" phrasing in the Consequences section below, which
+described the local run; on the runner it is 74 passed / 35 skipped.
+
 ## Context
 
 The repo had rigorous local quality gates — ruff, `mypy strict = true`, and 109 tests, all
